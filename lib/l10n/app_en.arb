@@ -1,0 +1,174 @@
+{
+  "@@locale": "en",
+  "appTitle": "Pilgrim Shuttle",
+  "pilgrimShuttle": "Pilgrim shuttle",
+  "language": "Language",
+  "english": "English",
+  "malayalam": "Malayalam",
+  "dismiss": "Dismiss",
+  "myBookings": "My bookings",
+  "chooseRoute": "Choose your route",
+  "departureDate": "Departure date",
+  "availableTrips": "Available trips",
+  "departuresCount": "{count} departures",
+  "@departuresCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noDepartures": "No departures are scheduled for this date.",
+  "findBookings": "Find your bookings",
+  "bookingPhoneHelp": "Enter the mobile number used when booking.",
+  "mobileNumber": "Mobile number",
+  "enterValidMobile": "Enter a valid mobile number",
+  "findBookingsButton": "Find bookings",
+  "noBookings": "No bookings were found for this mobile number.",
+  "yourBookings": "Your bookings",
+  "cancelBookingTitle": "Cancel this booking?",
+  "cancelBookingMessage": "Your seats will be released if the cancellation succeeds.",
+  "keepBooking": "Keep booking",
+  "cancelBooking": "Cancel booking",
+  "routeUnavailable": "Route unavailable",
+  "statusCancelled": "Cancelled",
+  "statusActive": "Active",
+  "bookingSeatsAndName": "{count} seat(s) · {name}",
+  "@bookingSeatsAndName": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {}
+    }
+  },
+  "bookingReference": "Booking reference: {id}",
+  "@bookingReference": {
+    "placeholders": {
+      "id": {}
+    }
+  },
+  "departedCancellationReason": "This trip has already departed and cannot be cancelled.",
+  "passengerDetails": "Passenger details",
+  "tripUnavailable": "This trip is no longer available.",
+  "whoTravelling": "Who is travelling?",
+  "passengerName": "Passenger name",
+  "enterPassengerName": "Enter the passenger name",
+  "numberOfSeats": "Number of seats",
+  "removeOneSeat": "Remove one seat",
+  "addOneSeat": "Add one seat",
+  "departed": "Departed",
+  "soldOut": "Sold out",
+  "confirmBookingFare": "Confirm booking · ₹{amount}",
+  "@confirmBookingFare": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "welcomeTitle": "Your pilgrimage, made easier",
+  "welcomeBody": "Book a seat on a festival shuttle",
+  "tripAvailability": "{duration} min · {available} of {total} seats left",
+  "@tripAvailability": {
+    "placeholders": {
+      "duration": {
+        "type": "int"
+      },
+      "available": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "routeFallback": "Pilgrim route",
+  "farePerSeat": "₹{fare} / seat",
+  "@farePerSeat": {
+    "placeholders": {
+      "fare": {
+        "type": "int"
+      }
+    }
+  },
+  "seatsAndFare": "{available} seats left · ₹{fare} per seat",
+  "@seatsAndFare": {
+    "placeholders": {
+      "available": {
+        "type": "int"
+      },
+      "fare": {
+        "type": "int"
+      }
+    }
+  },
+  "seatsCount": "{count} seat(s)",
+  "@seatsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bookingConfirmed": "Booking confirmed",
+  "bookingReferenceShort": "Reference: {id}",
+  "@bookingReferenceShort": {
+    "placeholders": {
+      "id": {}
+    }
+  },
+  "backToTrips": "Back to trips",
+  "tryAgain": "Try again",
+  "bookSeats": "Book seats",
+  "seatsAvailable": "Seats available",
+  "full": "Full",
+  "routeNilakkalPamba": "Nilakkal - Pamba",
+  "routePambaSannidhanam": "Pamba - Sannidhanam",
+  "routeSannidhanamPamba": "Sannidhanam - Pamba",
+  "routeSemanticLabel": "Route: {route}",
+  "@routeSemanticLabel": {
+    "placeholders": {
+      "route": {}
+    }
+  },
+  "dateSemanticLabel": "Departure date: {date}",
+  "@dateSemanticLabel": {
+    "placeholders": {
+      "date": {}
+    }
+  },
+  "bookingSuccessAnnouncement": "Booking confirmed. Reference {id}.",
+  "@bookingSuccessAnnouncement": {
+    "placeholders": {
+      "id": {}
+    }
+  },
+  "bookingFailureAnnouncement": "Booking failed: {error}",
+  "@bookingFailureAnnouncement": {
+    "placeholders": {
+      "error": {}
+    }
+  },
+  "languagePreferenceError": "Could not save or load language preference: {error}",
+  "@languagePreferenceError": {
+    "placeholders": {
+      "error": {}
+    }
+  },
+  "unsupportedLanguagePreference": "The saved language preference is not supported.",
+  "timeInIst": "{time} IST",
+  "@timeInIst": {
+    "placeholders": {
+      "time": {}
+    }
+  },
+  "bookTripSemanticLabel": "{action}: {route}, departure at {time}",
+  "@bookTripSemanticLabel": {
+    "placeholders": {
+      "action": {},
+      "route": {},
+      "time": {}
+    }
+  }
+}
