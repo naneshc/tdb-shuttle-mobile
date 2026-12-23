@@ -1,17 +1,35 @@
-# tdb_shuttle_mobile
+# Pilgrim Shuttle
 
-A new Flutter project.
+A Flutter app for browsing festival shuttle departures and booking seats between
+pilgrim base camps and the temple.
 
-## Getting Started
+## Run and test
 
-This project is a starting point for a Flutter application.
+```sh
+flutter pub get
+flutter run
+flutter test
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Current slice
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- Browse three seeded routes and departures for the next seven days.
+- Full and already-departed trips cannot be selected.
+- Submit a booking for one or more seats with passenger and mobile details.
+- The selected route and date are saved locally between launches.
+- The feature follows Clean Architecture: domain entities, repository
+  contracts/use cases, data implementations, and a BLoC-driven presentation.
+- Provider exposes shared network activity progress; go_router handles the trip
+  list and booking form routes.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Mock API
+
+`lib/features/shuttle/data/datasources/mock_shuttle_api.dart` contains the
+typed, in-memory `MockShuttleApi`. Its calls simulate a 200–1500 ms network
+delay and fail with a `MockApiException` 20% of the time by default. Both values
+are configurable for tests. It seeds four daily departures on each of three
+routes for seven days and keeps seat inventory and bookings in the same
+in-memory data store.
+
+See [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) for the architecture,
+implemented behavior, test coverage, and planned next slices.
