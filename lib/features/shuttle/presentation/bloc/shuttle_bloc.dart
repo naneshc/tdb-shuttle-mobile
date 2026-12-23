@@ -13,7 +13,17 @@ abstract class ShuttleEvent {
 }
 
 class DashboardStarted extends ShuttleEvent {
-  const DashboardStarted();
+  const DashboardStarted({this.routeCode, this.date});
+
+  final String? routeCode;
+  final DateTime? date;
+}
+
+class DeepLinkOpened extends ShuttleEvent {
+  const DeepLinkOpened({required this.routeCode, this.date});
+
+  final String routeCode;
+  final DateTime? date;
 }
 
 class RouteSelected extends ShuttleEvent {
@@ -32,6 +42,10 @@ class TripsRefreshed extends ShuttleEvent {
   const TripsRefreshed();
 }
 
+class SelectionBackPressed extends ShuttleEvent {
+  const SelectionBackPressed();
+}
+
 class BookingSubmitted extends ShuttleEvent {
   const BookingSubmitted(this.request);
 
@@ -48,6 +62,7 @@ class ShuttleState {
     required this.trips,
     required this.selectedRouteId,
     required this.selectedDate,
+    required this.selectionHistory,
     required this.isLoading,
     required this.isSubmitting,
     this.error,
@@ -60,6 +75,7 @@ class ShuttleState {
     trips: const [],
     selectedRouteId: null,
     selectedDate: _dateOnly(today ?? DateTime.now()),
+    selectionHistory: const [],
     isLoading: true,
     isSubmitting: false,
   );
@@ -68,6 +84,7 @@ class ShuttleState {
   final List<ShuttleTrip> trips;
   final String? selectedRouteId;
   final DateTime selectedDate;
+  final List<SavedSelection> selectionHistory;
   final bool isLoading;
   final bool isSubmitting;
   final String? error;
@@ -80,6 +97,7 @@ class ShuttleState {
     String? selectedRouteId,
     bool clearSelectedRoute = false,
     DateTime? selectedDate,
+    List<SavedSelection>? selectionHistory,
     bool? isLoading,
     bool? isSubmitting,
     String? error,
@@ -95,6 +113,7 @@ class ShuttleState {
         ? null
         : selectedRouteId ?? this.selectedRouteId,
     selectedDate: selectedDate ?? this.selectedDate,
+    selectionHistory: selectionHistory ?? this.selectionHistory,
     isLoading: isLoading ?? this.isLoading,
     isSubmitting: isSubmitting ?? this.isSubmitting,
     error: clearError ? null : error ?? this.error,
@@ -115,9 +134,11 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
   }) : _clock = clock ?? DateTime.now,
        super(ShuttleState.initial(today: (clock ?? DateTime.now)())) {
     on<DashboardStarted>(_onDashboardStarted);
+    on<DeepLinkOpened>(_onDeepLinkOpened);
     on<RouteSelected>(_onRouteSelected);
     on<DateSelected>(_onDateSelected);
     on<TripsRefreshed>(_onTripsRefreshed);
+    on<SelectionBackPressed>(_onSelectionBackPressed);
     on<BookingFormOpened>(_onBookingFormOpened);
     on<BookingSubmitted>(_onBookingSubmitted);
   }
@@ -129,11 +150,14 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
   final SaveSelection saveSelection;
   final ShuttleProgress progress;
   final DateTime Function() _clock;
+  int _selectionRequestId = 0;
+  Future<void> _selectionSaveQueue = Future<void>.value();
 
   Future<void> _onDashboardStarted(
     DashboardStarted event,
     Emitter<ShuttleState> emit,
   ) async {
+    final requestId = ++_selectionRequestId;
     progress.start();
     emit(state.copyWith(isLoading: true, clearError: true));
     try {
@@ -142,34 +166,78 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
       if (routes.isEmpty) {
         throw StateError('No shuttle routes are available.');
       }
-      final routeId = routes.any((route) => route.id == saved?.routeId)
-          ? saved!.routeId
-          : routes.first.id;
+      final linkedRoute = event.routeCode == null
+          ? null
+          : _routeForCode(routes, event.routeCode!);
+      if (event.routeCode != null && linkedRoute == null) {
+        throw StateError('Unknown shuttle route code: ${event.routeCode}');
+      }
+      final routeId =
+          linkedRoute?.id ??
+          (routes.any((route) => route.id == saved?.routeId)
+              ? saved!.routeId
+              : routes.first.id);
       final today = _dateOnly(_clock());
       final latestDate = today.add(const Duration(days: 6));
       final savedDate = saved == null ? null : _dateOnly(saved.date);
-      final selectedDate =
-          savedDate != null &&
-              !savedDate.isBefore(today) &&
-              !savedDate.isAfter(latestDate)
+      final selectedDate = event.date != null
+          ? _dateOnly(event.date!)
+          : savedDate != null &&
+                !savedDate.isBefore(today) &&
+                !savedDate.isAfter(latestDate)
           ? savedDate
           : today;
+      await _queueSelectionSave(
+        SavedSelection(routeId: routeId, date: selectedDate),
+        requestId,
+      );
+      if (requestId != _selectionRequestId) return;
       final trips = await getTrips(routeId: routeId, date: selectedDate);
+      if (requestId != _selectionRequestId) return;
       emit(
         state.copyWith(
           routes: routes,
           trips: trips,
           selectedRouteId: routeId,
           selectedDate: selectedDate,
+          selectionHistory: const [],
           isLoading: false,
           clearError: true,
         ),
       );
     } catch (error) {
-      emit(state.copyWith(isLoading: false, error: error.toString()));
+      if (requestId == _selectionRequestId) {
+        emit(state.copyWith(isLoading: false, error: error.toString()));
+      }
     } finally {
       progress.finish();
     }
+  }
+
+  Future<void> _onDeepLinkOpened(
+    DeepLinkOpened event,
+    Emitter<ShuttleState> emit,
+  ) async {
+    if (state.routes.isEmpty) {
+      await _onDashboardStarted(
+        DashboardStarted(routeCode: event.routeCode, date: event.date),
+        emit,
+      );
+      return;
+    }
+
+    final route = _routeForCode(state.routes, event.routeCode);
+    if (route == null) {
+      emit(
+        state.copyWith(error: 'Unknown shuttle route code: ${event.routeCode}'),
+      );
+      return;
+    }
+    await _loadTrips(
+      route.id,
+      _dateOnly(event.date ?? state.selectedDate),
+      emit,
+    );
   }
 
   Future<void> _onRouteSelected(
@@ -194,34 +262,86 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
     await _loadTrips(state.selectedRouteId, state.selectedDate, emit);
   }
 
+  Future<void> _onSelectionBackPressed(
+    SelectionBackPressed event,
+    Emitter<ShuttleState> emit,
+  ) async {
+    if (state.selectionHistory.isEmpty) return;
+    final history = state.selectionHistory;
+    final previous = history.last;
+    emit(
+      state.copyWith(selectionHistory: history.sublist(0, history.length - 1)),
+    );
+    await _loadTrips(
+      previous.routeId,
+      previous.date,
+      emit,
+      recordHistory: false,
+    );
+  }
+
   Future<void> _loadTrips(
     String? routeId,
     DateTime date,
-    Emitter<ShuttleState> emit,
-  ) async {
+    Emitter<ShuttleState> emit, {
+    bool recordHistory = true,
+  }) async {
     if (routeId == null) return;
+    final requestId = ++_selectionRequestId;
+    final history = [...state.selectionHistory];
+    if (recordHistory &&
+        state.selectedRouteId != null &&
+        (state.selectedRouteId != routeId ||
+            !_sameDay(state.selectedDate, date))) {
+      history.add(
+        SavedSelection(
+          routeId: state.selectedRouteId!,
+          date: state.selectedDate,
+        ),
+      );
+    }
     progress.start();
     emit(
       state.copyWith(
         selectedRouteId: routeId,
         selectedDate: date,
+        selectionHistory: history,
         isLoading: true,
         clearError: true,
       ),
     );
     try {
+      await _queueSelectionSave(
+        SavedSelection(routeId: routeId, date: date),
+        requestId,
+      );
+      if (requestId != _selectionRequestId) return;
       final trips = await getTrips(routeId: routeId, date: date);
-      await saveSelection(SavedSelection(routeId: routeId, date: date));
-      if (_isCurrentSelection(routeId, date)) {
+      if (requestId == _selectionRequestId &&
+          _isCurrentSelection(routeId, date)) {
         emit(state.copyWith(trips: trips, isLoading: false, clearError: true));
       }
     } catch (error) {
-      if (_isCurrentSelection(routeId, date)) {
+      if (requestId == _selectionRequestId &&
+          _isCurrentSelection(routeId, date)) {
         emit(state.copyWith(isLoading: false, error: error.toString()));
       }
     } finally {
       progress.finish();
     }
+  }
+
+  Future<void> _queueSelectionSave(SavedSelection selection, int requestId) {
+    final queuedWrite = _selectionSaveQueue.then((_) async {
+      if (requestId == _selectionRequestId) {
+        await saveSelection(selection);
+      }
+    });
+    _selectionSaveQueue = queuedWrite.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
+    return queuedWrite;
   }
 
   void _onBookingFormOpened(
@@ -259,9 +379,7 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
         ),
       );
     } catch (error) {
-      emit(
-        state.copyWith(isSubmitting: false, bookingError: error.toString()),
-      );
+      emit(state.copyWith(isSubmitting: false, bookingError: error.toString()));
     } finally {
       progress.finish();
     }
@@ -274,6 +392,18 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
       first.year == second.year &&
       first.month == second.month &&
       first.day == second.day;
+
+  static ShuttleRoute? _routeForCode(
+    List<ShuttleRoute> routes,
+    String routeCode,
+  ) {
+    for (final route in routes) {
+      if (route.deepLinkCode.toUpperCase() == routeCode.toUpperCase()) {
+        return route;
+      }
+    }
+    return null;
+  }
 }
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);

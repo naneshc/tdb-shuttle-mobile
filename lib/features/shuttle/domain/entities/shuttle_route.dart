@@ -1,6 +1,7 @@
 class ShuttleRoute {
   const ShuttleRoute({
     required this.id,
+    required this.deepLinkCode,
     required this.origin,
     required this.destination,
     required this.durationMinutes,
@@ -8,6 +9,7 @@ class ShuttleRoute {
   });
 
   final String id;
+  final String deepLinkCode;
   final String origin;
   final String destination;
   final int durationMinutes;

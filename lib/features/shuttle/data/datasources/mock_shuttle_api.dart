@@ -165,6 +165,7 @@ class MockShuttleApi {
   List<ShuttleRoute> _seedRoutes() => const [
     ShuttleRoute(
       id: 'nilakkal-pamba',
+      deepLinkCode: 'NLK-PMB',
       origin: 'Nilakkal',
       destination: 'Pamba',
       durationMinutes: 45,
@@ -172,6 +173,7 @@ class MockShuttleApi {
     ),
     ShuttleRoute(
       id: 'pamba-sannidhanam',
+      deepLinkCode: 'PMB-SAN',
       origin: 'Pamba',
       destination: 'Sannidhanam',
       durationMinutes: 70,
@@ -179,6 +181,7 @@ class MockShuttleApi {
     ),
     ShuttleRoute(
       id: 'sannidhanam-pamba',
+      deepLinkCode: 'SAN-PMB',
       origin: 'Sannidhanam',
       destination: 'Pamba',
       durationMinutes: 65,

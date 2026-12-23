@@ -49,21 +49,28 @@ class _ShuttleAppState extends State<ShuttleApp> {
   @override
   void initState() {
     super.initState();
-    _bloc = ShuttleBloc(
-      getRoutes: GetRoutes(widget.shuttleRepository),
-      getTrips: GetTrips(widget.shuttleRepository),
-      createBooking: CreateBooking(widget.shuttleRepository),
-      loadSelection: LoadSelection(widget.selectionRepository),
-      saveSelection: SaveSelection(widget.selectionRepository),
-      progress: widget.progress,
-      clock: widget.clock,
-    )..add(const DashboardStarted());
     _router = GoRouter(
-      initialLocation: widget.initialLocation,
+      initialLocation: _normalizeInitialLocation(widget.initialLocation),
+      redirect: (context, state) {
+        if (state.uri.scheme == 'tdbshuttle' && state.uri.host == 'trips') {
+          return _tripsLocation(state.uri.queryParameters);
+        }
+        if (state.uri.path == '/') {
+          return _tripsLocation(state.uri.queryParameters);
+        }
+        return null;
+      },
       routes: [
         GoRoute(
-          path: '/',
-          builder: (context, state) => TripListPage(clock: widget.clock),
+          path: '/trips',
+          builder: (context, state) {
+            final deepLink = _deepLinkFromUri(state.uri);
+            return TripListPage(
+              clock: widget.clock,
+              deepLinkRouteCode: deepLink?.routeCode,
+              deepLinkDate: deepLink?.date,
+            );
+          },
         ),
         GoRoute(
           path: '/book/:tripId',
@@ -73,6 +80,20 @@ class _ShuttleAppState extends State<ShuttleApp> {
           ),
         ),
       ],
+    );
+    final deepLink =
+        _deepLinkFromUri(_router.routeInformationProvider.value.uri) ??
+        _deepLinkFromUri(Uri.parse(widget.initialLocation));
+    _bloc = ShuttleBloc(
+      getRoutes: GetRoutes(widget.shuttleRepository),
+      getTrips: GetTrips(widget.shuttleRepository),
+      createBooking: CreateBooking(widget.shuttleRepository),
+      loadSelection: LoadSelection(widget.selectionRepository),
+      saveSelection: SaveSelection(widget.selectionRepository),
+      progress: widget.progress,
+      clock: widget.clock,
+    )..add(
+      DashboardStarted(routeCode: deepLink?.routeCode, date: deepLink?.date),
     );
   }
 
@@ -116,3 +137,37 @@ class _ShuttleAppState extends State<ShuttleApp> {
     ),
   );
 }
+
+class _TripDeepLink {
+  const _TripDeepLink({this.routeCode, this.date});
+
+  final String? routeCode;
+  final DateTime? date;
+}
+
+_TripDeepLink? _deepLinkFromUri(Uri uri) {
+  final routeCode = uri.queryParameters['route'];
+  final dateValue = uri.queryParameters['date'];
+  if (routeCode == null && dateValue == null) return null;
+  return _TripDeepLink(
+    routeCode: routeCode,
+    date: dateValue == null ? null : DateTime.tryParse(dateValue),
+  );
+}
+
+String _normalizeInitialLocation(String location) {
+  final uri = Uri.parse(location);
+  if (uri.scheme == 'tdbshuttle' && uri.host == 'trips') {
+    return _tripsLocation(uri.queryParameters);
+  }
+  if (uri.path.isEmpty && uri.queryParameters.isNotEmpty) {
+    return _tripsLocation(uri.queryParameters);
+  }
+  return location;
+}
+
+String _tripsLocation(Map<String, String> queryParameters) =>
+    Uri(
+      path: '/trips',
+      queryParameters: queryParameters.isEmpty ? null : queryParameters,
+    ).toString();

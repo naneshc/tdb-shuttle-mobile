@@ -7,97 +7,160 @@ import '../../domain/entities/shuttle_route.dart';
 import '../../domain/entities/shuttle_trip.dart';
 import '../bloc/shuttle_bloc.dart';
 
-class TripListPage extends StatelessWidget {
-  const TripListPage({super.key, this.clock = DateTime.now});
+class TripListPage extends StatefulWidget {
+  const TripListPage({
+    super.key,
+    this.clock = DateTime.now,
+    this.deepLinkRouteCode,
+    this.deepLinkDate,
+  });
 
   final DateTime Function() clock;
+  final String? deepLinkRouteCode;
+  final DateTime? deepLinkDate;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Pilgrim shuttle'), centerTitle: false),
-    body: BlocBuilder<ShuttleBloc, ShuttleState>(
-      builder: (context, state) {
-        if (state.routes.isEmpty && state.isLoading) {
-          return const Center(child: CircularProgressIndicator());
-        }
+  State<TripListPage> createState() => _TripListPageState();
+}
 
-        return ListView(
-          key: const ValueKey('trip-list-scroll'),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+class _TripListPageState extends State<TripListPage> {
+  @override
+  void initState() {
+    super.initState();
+    _applyIncomingLink();
+  }
+
+  @override
+  void didUpdateWidget(covariant TripListPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deepLinkRouteCode != widget.deepLinkRouteCode ||
+        oldWidget.deepLinkDate != widget.deepLinkDate) {
+      _applyIncomingLink();
+    }
+  }
+
+  void _applyIncomingLink() {
+    final bloc = context.read<ShuttleBloc>();
+    if (bloc.state.routes.isEmpty) return;
+
+    final route = widget.deepLinkRouteCode == null
+        ? _routeFor(bloc.state.routes, bloc.state.selectedRouteId ?? '')
+        : _routeForCode(bloc.state.routes, widget.deepLinkRouteCode!);
+    if (route == null) return;
+
+    final date = widget.deepLinkDate ?? bloc.state.selectedDate;
+    if (route.id == bloc.state.selectedRouteId &&
+        _sameDay(date, bloc.state.selectedDate)) {
+      return;
+    }
+    bloc.add(DeepLinkOpened(routeCode: route.deepLinkCode, date: date));
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocConsumer<ShuttleBloc, ShuttleState>(
+        listenWhen: (previous, current) =>
+            previous.selectedRouteId != current.selectedRouteId ||
+            !_sameDay(previous.selectedDate, current.selectedDate),
+        listener: (context, state) {
+          final route = _routeFor(state.routes, state.selectedRouteId ?? '');
+          if (route == null) return;
+          final nextLocation = _tripsLocation(route.deepLinkCode, state.selectedDate);
+          final currentLocation =
+              GoRouter.of(context).routeInformationProvider.value.uri.toString();
+          if (currentLocation != nextLocation) context.go(nextLocation);
+        },
+        builder: (context, state) => PopScope<void>(
+          canPop: state.selectionHistory.isEmpty,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop && state.selectionHistory.isNotEmpty) {
+              context.read<ShuttleBloc>().add(const SelectionBackPressed());
+            }
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('Pilgrim shuttle'),
+              centerTitle: false,
+            ),
+            body: _buildTripList(context, state),
+          ),
+        ),
+      );
+
+  Widget _buildTripList(BuildContext context, ShuttleState state) {
+    if (state.routes.isEmpty && state.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return ListView(
+      key: const ValueKey('trip-list-scroll'),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: [
+        const _WelcomeBanner(),
+        const SizedBox(height: 24),
+        Text('Choose your route', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        _RouteSelector(
+          routes: state.routes,
+          selectedRouteId: state.selectedRouteId,
+        ),
+        const SizedBox(height: 24),
+        Text('Departure date', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        _DateSelector(selectedDate: state.selectedDate, clock: widget.clock),
+        const SizedBox(height: 24),
+        Row(
           children: [
-            const _WelcomeBanner(),
-            const SizedBox(height: 24),
-            Text(
-              'Choose your route',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            _RouteSelector(
-              routes: state.routes,
-              selectedRouteId: state.selectedRouteId,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Departure date',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            _DateSelector(selectedDate: state.selectedDate, clock: clock),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Available trips',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                if (!state.isLoading && state.trips.isNotEmpty)
-                  Text(
-                    '${state.trips.length} departures',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (state.error != null) ...[
-              _ErrorPanel(
-                message: state.error!,
-                onRetry: () {
-                  final bloc = context.read<ShuttleBloc>();
-                  bloc.add(
-                    bloc.state.routes.isEmpty
-                        ? const DashboardStarted()
-                        : const TripsRefreshed(),
-                  );
-                },
+            Expanded(
+              child: Text(
+                'Available trips',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-            ] else if (state.isLoading) ...[
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
+            ),
+            if (!state.isLoading && state.trips.isNotEmpty)
+              Text(
+                '${state.trips.length} departures',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ] else if (state.trips.isEmpty) ...[
-              const _EmptyPanel(
-                message: 'No departures are scheduled for this date.',
-              ),
-            ] else ...[
-              for (final trip in state.trips)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _TripCard(
-                    key: ValueKey('trip-card-${trip.id}'),
-                    trip: trip,
-                    route: _routeFor(state.routes, trip.routeId),
-                    clock: clock,
-                  ),
-                ),
-            ],
           ],
-        );
-      },
-    ),
-  );
+        ),
+        const SizedBox(height: 12),
+        if (state.error != null) ...[
+          _ErrorPanel(
+            message: state.error!,
+            onRetry: () {
+              final bloc = context.read<ShuttleBloc>();
+              bloc.add(
+                bloc.state.routes.isEmpty
+                    ? const DashboardStarted()
+                    : const TripsRefreshed(),
+              );
+            },
+          ),
+        ] else if (state.isLoading) ...[
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ] else if (state.trips.isEmpty) ...[
+          const _EmptyPanel(
+            message: 'No departures are scheduled for this date.',
+          ),
+        ] else ...[
+          for (final trip in state.trips)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _TripCard(
+                key: ValueKey('trip-card-${trip.id}'),
+                trip: trip,
+                route: _routeFor(state.routes, trip.routeId),
+                clock: widget.clock,
+              ),
+            ),
+        ],
+      ],
+    );
+  }
 }
 
 class BookingPage extends StatefulWidget {
@@ -379,6 +442,7 @@ class _RouteSelector extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
+              key: ValueKey('route-${route.deepLinkCode}'),
               label: Text(route.name),
               selected: route.id == selectedRouteId,
               onSelected: (_) =>
@@ -644,6 +708,25 @@ ShuttleRoute? _routeFor(List<ShuttleRoute> routes, String routeId) {
   }
   return null;
 }
+
+ShuttleRoute? _routeForCode(List<ShuttleRoute> routes, String routeCode) {
+  for (final route in routes) {
+    if (route.deepLinkCode.toUpperCase() == routeCode.toUpperCase()) {
+      return route;
+    }
+  }
+  return null;
+}
+
+String _tripsLocation(String routeCode, DateTime date) => Uri(
+  path: '/trips',
+  queryParameters: {
+    'route': routeCode,
+    'date': '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}',
+  },
+).toString();
 
 String _time(DateTime date) {
   final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;

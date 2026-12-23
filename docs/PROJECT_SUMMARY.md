@@ -76,13 +76,37 @@ production counter and app would need to share a persistent backend inventory.
 ## State, navigation, and progress
 
 - `ShuttleBloc` handles route/date loading and booking submission.
+- Route selection and dates are persisted and restored on startup.
+- `/trips?route=NLK-PMB&date=2026-12-27` and the
+  `tdbshuttle://trips?...` custom scheme open a selected route/date.
+- The trip screen updates the URL as the selection changes. System back restores
+  the preceding selection.
+- Selection requests are versioned; only the newest response can update the
+  screen or saved selection.
 - Provider exposes a shared request-progress indicator.
-- go_router defines `/` for trips and `/book/:tripId` for the booking form.
+- go_router defines `/trips` and `/book/:tripId`.
 - `SharedPreferencesSelectionRepository` stores the selected route and date.
 
-Deep-link restoration, booking idempotency/safe-submit behavior, a My Bookings
-and cancellation screen, accessibility refinements, and Malayalam localization
-are intentionally left for the later planned slices.
+## Testing a deep link
+
+On Android, with an emulator/device connected and the app installed:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d "tdbshuttle://trips?route=NLK-PMB&date=2026-12-27"
+```
+
+On an iOS simulator:
+
+```sh
+xcrun simctl openurl booted "tdbshuttle://trips?route=NLK-PMB&date=2026-12-27"
+```
+
+The route parameter uses the route's deep-link code (`NLK-PMB`, `PMB-SAN`, or
+`SAN-PMB`); the date is `YYYY-MM-DD`.
+
+Booking idempotency/safe-submit behavior, a My Bookings and cancellation
+screen, accessibility refinements, and Malayalam localization remain for later
+planned slices.
 
 ## Verification
 
@@ -92,7 +116,7 @@ flutter test
 ```
 
 Tests cover mock data seeding, booking/cancellation inventory updates,
-concurrent seat contention, configured network failure, and a widget-level
-trip-to-booking flow. The P1 acceptance widget test books three seats on a trip
-with ten remaining, verifies seven remain, and confirms the form cannot select
-an eleventh seat.
+concurrent seat contention, configured network failure, deep-link route/date
+selection, restoration, and stale-response ordering. The P1 acceptance widget
+test books three seats on a trip with ten remaining, verifies seven remain, and
+confirms the form cannot select an eleventh seat.

@@ -21,6 +21,8 @@ flutter test
   contracts/use cases, data implementations, and a BLoC-driven presentation.
 - Provider exposes shared network activity progress; go_router handles the trip
   list and booking form routes.
+- Route/date selection is restored between launches, and trip links use the
+  `tdbshuttle://trips?route=NLK-PMB&date=2026-12-27` scheme.
 
 ## Mock API
 
@@ -32,4 +34,5 @@ routes for seven days and keeps seat inventory and bookings in the same
 in-memory data store.
 
 See [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md) for the architecture,
-implemented behavior, test coverage, and planned next slices.
+deep-link testing commands, implemented behavior, test coverage, and planned
+next slices.

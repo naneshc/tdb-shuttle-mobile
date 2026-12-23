@@ -9,11 +9,194 @@ import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/booking.dart
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_route.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_trip.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/repositories/shuttle_repository.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/data/repositories/shared_preferences_selection_repository.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'test_support/memory_selection_repository.dart';
 
 void main() {
   final fixedNow = DateTime(2026, 12, 23, 11);
+
+  testWidgets('deep link opens its requested route and date', (tester) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final selectionRepository = MemorySelectionRepository();
+    const date = '2026-12-27';
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: selectionRepository,
+        clock: () => fixedNow,
+        initialLocation: 'tdbshuttle://trips?route=NLK-PMB&date=$date',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('route-NLK-PMB')))
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const ValueKey('date-2026-12-27')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(await selectionRepository.load(), isNotNull);
+    expect(find.text('4 departures'), findsOneWidget);
+  });
+
+  testWidgets('selected route and date restore after app restart', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    const selectionRepository = SharedPreferencesSelectionRepository();
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final routes = await api.getRoutes();
+    final selectedDate = DateTime(
+      fixedNow.year,
+      fixedNow.month,
+      fixedNow.day + 2,
+    );
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: selectionRepository,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(
+        ValueKey(
+          'date-${selectedDate.year}-${selectedDate.month}-${selectedDate.day}',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final restartedApi = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(restartedApi),
+        selectionRepository: selectionRepository,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(
+              ValueKey(
+                'date-${selectedDate.year}-${selectedDate.month}-${selectedDate.day}',
+              ),
+            ),
+          )
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('system back restores the previous route and date', (
+    tester,
+  ) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final routes = await api.getRoutes();
+    final nextDate = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 1);
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(
+        ValueKey('date-${nextDate.year}-${nextDate.month}-${nextDate.day}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
+          )
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(
+              ValueKey(
+                'date-${fixedNow.year}-${fixedNow.month}-${fixedNow.day}',
+              ),
+            ),
+          )
+          .selected,
+      isTrue,
+    );
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(ValueKey('route-${routes.first.deepLinkCode}')),
+          )
+          .selected,
+      isTrue,
+    );
+  });
 
   testWidgets('pilgrim can choose a route, date, seats and book a trip', (
     tester,
