@@ -6,12 +6,14 @@ class BookingRequest {
     required this.passengerName,
     required this.phone,
     required this.seats,
+    required this.idempotencyKey,
   });
 
   final String tripId;
   final String passengerName;
   final String phone;
   final int seats;
+  final String idempotencyKey;
 }
 
 class Booking {

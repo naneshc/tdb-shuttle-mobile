@@ -9,6 +9,7 @@ import 'package:tdb_shuttle_mobile/features/shuttle/domain/repositories/shuttle_
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/usecases/selection_use_cases.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/usecases/shuttle_use_cases.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/presentation/bloc/shuttle_bloc.dart';
+
 import '../../../test_support/memory_selection_repository.dart';
 
 void main() {
@@ -78,6 +79,53 @@ void main() {
     await bloc.close();
     progress.dispose();
   });
+
+  test('only one booking request runs for repeated submit events', () async {
+    final now = DateTime(2026, 12, 23, 11);
+    final repository = _DelayedBookingRepository();
+    final selectionRepository = MemorySelectionRepository();
+    final progress = ShuttleProgress();
+    final bloc = ShuttleBloc(
+      getRoutes: GetRoutes(repository),
+      getTrips: GetTrips(repository),
+      createBooking: CreateBooking(repository),
+      loadSelection: LoadSelection(selectionRepository),
+      saveSelection: SaveSelection(selectionRepository),
+      progress: progress,
+      clock: () => now,
+    );
+    final request = BookingRequest(
+      tripId: 'trip-1',
+      passengerName: 'Devotee',
+      phone: '9876543210',
+      seats: 1,
+      idempotencyKey: 'submit-once',
+    );
+
+    bloc.add(BookingSubmitted(request));
+    bloc.add(BookingSubmitted(request));
+    await repository.bookingStarted.future;
+
+    expect(repository.bookingCalls, 1);
+    final bookingSaved = bloc.stream.firstWhere(
+      (state) => state.booking != null,
+    );
+    repository.bookingResponse.complete(
+      Booking(
+        id: 'SH-1',
+        tripId: request.tripId,
+        passengerName: request.passengerName,
+        phone: request.phone,
+        seats: request.seats,
+        status: BookingStatus.active,
+        createdAt: now,
+      ),
+    );
+    await bookingSaved;
+
+    await bloc.close();
+    progress.dispose();
+  });
 }
 
 ShuttleTrip _trip(String id, String routeId, DateTime date) => ShuttleTrip(
@@ -137,6 +185,31 @@ class _OutOfOrderShuttleRepository implements ShuttleRepository {
 
   @override
   Future<List<Booking>> getBookings(String phone) => throw UnimplementedError();
+
+  @override
+  Future<Booking> cancelBooking(String bookingId) => throw UnimplementedError();
+}
+
+class _DelayedBookingRepository implements ShuttleRepository {
+  final Completer<void> bookingStarted = Completer<void>();
+  final Completer<Booking> bookingResponse = Completer<Booking>();
+  int bookingCalls = 0;
+
+  @override
+  Future<List<ShuttleRoute>> getRoutes() async => [];
+
+  @override
+  Future<List<ShuttleTrip>> getTrips(String routeId, DateTime date) async => [];
+
+  @override
+  Future<Booking> createBooking(BookingRequest request) {
+    bookingCalls++;
+    bookingStarted.complete();
+    return bookingResponse.future;
+  }
+
+  @override
+  Future<List<Booking>> getBookings(String phone) async => [];
 
   @override
   Future<Booking> cancelBooking(String bookingId) => throw UnimplementedError();

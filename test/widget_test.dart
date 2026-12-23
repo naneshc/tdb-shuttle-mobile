@@ -283,6 +283,81 @@ void main() {
     expect(find.text('Booking confirmed'), findsNothing);
   });
 
+  testWidgets('failed booking keeps form values and retry is idempotent', (
+    tester,
+  ) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      postCommitFailureRate: 1,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final route = (await api.getRoutes()).first;
+    final date = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 1);
+    final trip = (await api.getTrips(route.id, date)).firstWhere(
+      (trip) => trip.availableSeats > 0,
+    );
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+        initialLocation:
+            'tdbshuttle://trips?route=${route.deepLinkCode}&date='
+            '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+            '${date.day.toString().padLeft(2, '0')}',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bookButton = find.byKey(ValueKey('book-${trip.id}'));
+    await _scrollTripButtonIntoView(tester, bookButton);
+    await tester.tap(bookButton);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('passenger-name')),
+      'Ayyappa Devotee',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('phone-number')),
+      '9876543210',
+    );
+
+    final confirmButton = find.byKey(const ValueKey('confirm-booking'));
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Network error. Please try again.'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('passenger-name')))
+          .controller!
+          .text,
+      'Ayyappa Devotee',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('phone-number')))
+          .controller!
+          .text,
+      '9876543210',
+    );
+
+    await tester.tap(confirmButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking confirmed'), findsOneWidget);
+    expect(await api.getBookings('9876543210'), hasLength(1));
+    expect(
+      (await api.getTrips(route.id, date))
+          .singleWhere((candidate) => candidate.id == trip.id)
+          .availableSeats,
+      trip.availableSeats - 1,
+    );
+  });
+
   testWidgets('booking three of ten seats leaves seven and caps seat count', (
     tester,
   ) async {

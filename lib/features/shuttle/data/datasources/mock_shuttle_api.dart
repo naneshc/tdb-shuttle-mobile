@@ -16,6 +16,7 @@ class MockApiException implements Exception {
 class MockShuttleApi {
   MockShuttleApi({
     this.failureRate = 0.2,
+    this.postCommitFailureRate = 0,
     this.minLatency = const Duration(milliseconds: 200),
     this.maxLatency = const Duration(milliseconds: 1500),
     Random? random,
@@ -24,6 +25,13 @@ class MockShuttleApi {
        _clock = clock ?? DateTime.now {
     if (failureRate < 0 || failureRate > 1) {
       throw ArgumentError.value(failureRate, 'failureRate', 'Must be 0..1');
+    }
+    if (postCommitFailureRate < 0 || postCommitFailureRate > 1) {
+      throw ArgumentError.value(
+        postCommitFailureRate,
+        'postCommitFailureRate',
+        'Must be 0..1',
+      );
     }
     if (minLatency.isNegative || maxLatency < minLatency) {
       throw ArgumentError('Latency must be non-negative and max >= min.');
@@ -34,6 +42,7 @@ class MockShuttleApi {
   }
 
   final double failureRate;
+  final double postCommitFailureRate;
   final Duration minLatency;
   final Duration maxLatency;
   final Random _random;
@@ -41,6 +50,7 @@ class MockShuttleApi {
   late final List<ShuttleRoute> routes;
   late final Map<String, List<ShuttleTrip>> _trips;
   final Map<String, Booking> _bookings = {};
+  final Map<String, _IdempotentBooking> _idempotentBookings = {};
   int _bookingSequence = 0;
 
   Future<List<ShuttleRoute>> getRoutes() async {
@@ -64,6 +74,20 @@ class MockShuttleApi {
 
   Future<Booking> createBooking(BookingRequest request) async {
     await _beforeCall();
+    final idempotencyKey = request.idempotencyKey.trim();
+    if (idempotencyKey.isEmpty) {
+      throw const MockApiException('A booking request key is required.');
+    }
+    final priorSubmission = _idempotentBookings[idempotencyKey];
+    if (priorSubmission != null) {
+      if (!priorSubmission.matches(request)) {
+        throw const MockApiException(
+          'This booking request key was already used for different details.',
+        );
+      }
+      return priorSubmission.booking;
+    }
+
     if (request.seats < 1) {
       throw const MockApiException('Choose at least one seat.');
     }
@@ -100,6 +124,13 @@ class MockShuttleApi {
       createdAt: _clock(),
     );
     _bookings[booking.id] = booking;
+    _idempotentBookings[idempotencyKey] = _IdempotentBooking(
+      request: request,
+      booking: booking,
+    );
+    if (_random.nextDouble() < postCommitFailureRate) {
+      throw const MockApiException('Network error. Please try again.');
+    }
     return booking;
   }
 
@@ -227,4 +258,17 @@ class MockShuttleApi {
   static String _dateId(DateTime date) =>
       '${date.year}${date.month.toString().padLeft(2, '0')}'
       '${date.day.toString().padLeft(2, '0')}';
+}
+
+class _IdempotentBooking {
+  const _IdempotentBooking({required this.request, required this.booking});
+
+  final BookingRequest request;
+  final Booking booking;
+
+  bool matches(BookingRequest other) =>
+      request.tripId == other.tripId &&
+      request.passengerName.trim() == other.passengerName.trim() &&
+      request.phone.trim() == other.phone.trim() &&
+      request.seats == other.seats;
 }

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -181,6 +183,7 @@ class _BookingPageState extends State<BookingPage> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
+  String _idempotencyKey = _newIdempotencyKey();
   int _seats = 1;
 
   @override
@@ -194,6 +197,7 @@ class _BookingPageState extends State<BookingPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tripId != widget.tripId) {
       _seats = 1;
+      _idempotencyKey = _newIdempotencyKey();
       context.read<ShuttleBloc>().add(const BookingFormOpened());
     }
   }
@@ -382,10 +386,19 @@ class _BookingPageState extends State<BookingPage> {
           passengerName: _nameController.text,
           phone: _phoneController.text,
           seats: seats,
+          idempotencyKey: _idempotencyKey,
         ),
       ),
     );
   }
+}
+
+String _newIdempotencyKey() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
 }
 
 class _WelcomeBanner extends StatelessWidget {

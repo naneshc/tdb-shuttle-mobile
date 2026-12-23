@@ -151,6 +151,7 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
   final ShuttleProgress progress;
   final DateTime Function() _clock;
   int _selectionRequestId = 0;
+  bool _bookingSubmissionInFlight = false;
   Future<void> _selectionSaveQueue = Future<void>.value();
 
   Future<void> _onDashboardStarted(
@@ -355,6 +356,8 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
     BookingSubmitted event,
     Emitter<ShuttleState> emit,
   ) async {
+    if (_bookingSubmissionInFlight || state.isSubmitting) return;
+    _bookingSubmissionInFlight = true;
     progress.start();
     emit(
       state.copyWith(
@@ -381,6 +384,7 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
     } catch (error) {
       emit(state.copyWith(isSubmitting: false, bookingError: error.toString()));
     } finally {
+      _bookingSubmissionInFlight = false;
       progress.finish();
     }
   }

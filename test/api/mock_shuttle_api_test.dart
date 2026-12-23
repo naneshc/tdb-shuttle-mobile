@@ -6,8 +6,12 @@ void main() {
   group('MockShuttleApi', () {
     final now = DateTime(2026, 12, 23, 11);
 
-    MockShuttleApi createApi({double failureRate = 0}) => MockShuttleApi(
+    MockShuttleApi createApi({
+      double failureRate = 0,
+      double postCommitFailureRate = 0,
+    }) => MockShuttleApi(
       failureRate: failureRate,
+      postCommitFailureRate: postCommitFailureRate,
       minLatency: Duration.zero,
       maxLatency: Duration.zero,
       clock: () => now,
@@ -52,6 +56,7 @@ void main() {
             passengerName: '  Devotee  ',
             phone: ' 9876543210 ',
             seats: 2,
+            idempotencyKey: 'reserve-and-cancel',
           ),
         );
 
@@ -94,10 +99,21 @@ void main() {
         passengerName: 'Devotee',
         phone: '9876543210',
         seats: trip.availableSeats,
+        idempotencyKey: 'first-request',
+      );
+      final secondRequest = BookingRequest(
+        tripId: request.tripId,
+        passengerName: request.passengerName,
+        phone: request.phone,
+        seats: request.seats,
+        idempotencyKey: 'second-request',
       );
 
       await expectLater(
-        Future.wait([api.createBooking(request), api.createBooking(request)]),
+        Future.wait([
+          api.createBooking(request),
+          api.createBooking(secondRequest),
+        ]),
         throwsA(isA<MockApiException>()),
       );
 
@@ -109,6 +125,64 @@ void main() {
         0,
       );
       expect(await api.getBookings(request.phone), hasLength(1));
+    });
+
+    test('repeated idempotency key returns the original booking', () async {
+      final api = createApi();
+      final route = (await api.getRoutes()).first;
+      final trip = (await api.getTrips(route.id, now)).firstWhere(
+        (trip) => trip.departureAt.isAfter(now) && trip.availableSeats > 0,
+      );
+      final request = BookingRequest(
+        tripId: trip.id,
+        passengerName: 'Devotee',
+        phone: '9876543210',
+        seats: 1,
+        idempotencyKey: 'same-submit',
+      );
+
+      final bookings = await Future.wait([
+        api.createBooking(request),
+        api.createBooking(request),
+      ]);
+
+      expect(bookings[0], same(bookings[1]));
+      expect(await api.getBookings(request.phone), hasLength(1));
+      expect(
+        (await api.getTrips(route.id, now))
+            .singleWhere((candidate) => candidate.id == trip.id)
+            .availableSeats,
+        trip.availableSeats - 1,
+      );
+    });
+
+    test('retry returns booking after a committed response is lost', () async {
+      final api = createApi(postCommitFailureRate: 1);
+      final route = (await api.getRoutes()).first;
+      final trip = (await api.getTrips(route.id, now)).firstWhere(
+        (trip) => trip.departureAt.isAfter(now) && trip.availableSeats > 0,
+      );
+      final request = BookingRequest(
+        tripId: trip.id,
+        passengerName: 'Devotee',
+        phone: '9876543210',
+        seats: 1,
+        idempotencyKey: 'retry-after-lost-response',
+      );
+
+      await expectLater(
+        api.createBooking(request),
+        throwsA(isA<MockApiException>()),
+      );
+      final booking = await api.createBooking(request);
+
+      expect(await api.getBookings(request.phone), [booking]);
+      expect(
+        (await api.getTrips(route.id, now))
+            .singleWhere((candidate) => candidate.id == trip.id)
+            .availableSeats,
+        trip.availableSeats - 1,
+      );
     });
 
     test(
