@@ -704,6 +704,189 @@ void main() {
       expect(bookButton, findsOneWidget);
     },
   );
+
+  testWidgets('splash screen opens trip list on Get Started without breaking localization', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+        showSplash: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('splash-get-started')), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Language'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Malayalam'));
+    await tester.pumpAndSettle();
+    expect(find.text('ആരംഭിക്കുക'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('splash-get-started')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('യാത്രാമാർഗം തിരഞ്ഞെടുക്കുക'), findsOneWidget);
+    expect(find.byKey(const ValueKey('trip-list-scroll')), findsOneWidget);
+  });
+
+  testWidgets('deep link bypasses splash screen directly to requested trips', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+        showSplash: true,
+        initialLocation: 'tdbshuttle://trips?route=NLK-PMB&date=2026-12-27',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('splash-get-started')), findsNothing);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('route-NLK-PMB')))
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('date-2026-12-27')))
+          .selected,
+      isTrue,
+    );
+  });
+
+  testWidgets('trip list share button builds WhatsApp deep link payload', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    Uri? sharedUri;
+    String? sharedMessage;
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+        onShareToWhatsApp: (uri, message) async {
+          sharedUri = uri;
+          sharedMessage = message;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('share-trips-link')));
+    await tester.pumpAndSettle();
+
+    expect(sharedUri?.host, 'wa.me');
+    expect(
+      sharedMessage,
+      contains('tdbshuttle://trips?route=NLK-PMB&date=2026-12-23'),
+    );
+    expect(find.byKey(const ValueKey('share-deep-link-preview')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('close-share-sheet')));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('booked ticket share button attaches booking ref and deep link', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final route = (await api.getRoutes()).first;
+    final tomorrow = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 1);
+    final trip = (await api.getTrips(
+      route.id,
+      tomorrow,
+    )).firstWhere((candidate) => candidate.availableSeats > 0);
+    Uri? sharedUri;
+    String? sharedMessage;
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+        onShareToWhatsApp: (uri, message) async {
+          sharedUri = uri;
+          sharedMessage = message;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(
+        ValueKey('date-${tomorrow.year}-${tomorrow.month}-${tomorrow.day}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final bookButton = find.byKey(ValueKey('book-${trip.id}'));
+    await _scrollTripButtonIntoView(tester, bookButton);
+    await tester.tap(bookButton);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('passenger-name')),
+      'Ayyappa Devotee',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('phone-number')),
+      '9876543210',
+    );
+    await tester.tap(find.byKey(const ValueKey('confirm-booking')));
+    await tester.pumpAndSettle();
+
+    final shareButton = find.byKey(const ValueKey('share-booking-whatsapp'));
+    await tester.ensureVisible(shareButton);
+    await tester.tap(shareButton);
+    await tester.pumpAndSettle();
+
+    expect(sharedUri?.host, 'wa.me');
+    expect(sharedMessage, contains('Reference: SH-'));
+    expect(
+      sharedMessage,
+      contains('tdbshuttle://trips?route=NLK-PMB&date=2026-12-24'),
+    );
+    expect(find.byKey(const ValueKey('share-deep-link-preview')), findsOneWidget);
+  });
 }
 
 Future<void> _scrollTripButtonIntoView(

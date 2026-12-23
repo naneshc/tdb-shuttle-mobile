@@ -238,4 +238,32 @@ class AppLocalizationsMl extends AppLocalizations {
   String bookTripSemanticLabel(Object action, Object route, Object time) {
     return '$route: $time-ന് പുറപ്പെടുന്ന യാത്ര. $action';
   }
+
+  @override
+  String get splashHeadline => 'തീർത്ഥാടക ഷട്ടിൽ\nബുക്കിങ് എളുപ്പമാക്കാം';
+
+  @override
+  String get splashSubtitle =>
+      'ബസ് സ്റ്റാൻഡിലെ നീണ്ട വരികൾ ഒഴിവാക്കി നിങ്ങളുടെ ഉത്സവ ഷട്ടിൽ സീറ്റ് നിമിഷങ്ങൾക്കുള്ളിൽ ഉറപ്പാക്കൂ.';
+
+  @override
+  String get getStarted => 'ആരംഭിക്കുക';
+
+  @override
+  String get shareOnWhatsApp => 'വാട്സ്ആപ്പിൽ പങ്കിടുക';
+
+  @override
+  String get shareTripLink => 'യാത്രാ ലിങ്ക് പങ്കിടുക';
+
+  @override
+  String get whatsappShareReady => 'വാട്സ്ആപ്പിൽ പങ്കിടാനുള്ള ലിങ്ക് പകർത്തി';
+
+  @override
+  String get deepLinkLabel => 'ഡീപ് ലിങ്ക്';
+
+  @override
+  String get copyDeepLink => 'ലിങ്ക് പകർത്തുക';
+
+  @override
+  String get close => 'അടയ്ക്കുക';
 }
