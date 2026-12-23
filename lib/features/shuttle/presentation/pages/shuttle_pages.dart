@@ -22,6 +22,7 @@ class TripListPage extends StatelessWidget {
         }
 
         return ListView(
+          key: const ValueKey('trip-list-scroll'),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
             const _WelcomeBanner(),

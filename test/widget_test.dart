@@ -58,11 +58,7 @@ void main() {
     expect(saved?.date, tomorrow);
 
     final bookButton = find.byKey(ValueKey('book-${bookableTrip.id}'));
-    await tester.scrollUntilVisible(
-      bookButton,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await _scrollTripButtonIntoView(tester, bookButton);
     await tester.tap(bookButton);
     await tester.pumpAndSettle();
 
@@ -97,15 +93,84 @@ void main() {
     await tester.tap(find.text('Back to trips'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      bookButton,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await _scrollTripButtonIntoView(tester, bookButton);
     await tester.tap(bookButton);
     await tester.pumpAndSettle();
     expect(find.text('Who is travelling?'), findsOneWidget);
     expect(find.text('Booking confirmed'), findsNothing);
+  });
+
+  testWidgets('booking three of ten seats leaves seven and caps seat count', (
+    tester,
+  ) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final route = (await api.getRoutes()).first;
+    final date = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 3);
+    final trip = (await api.getTrips(
+      route.id,
+      date,
+    )).singleWhere((trip) => trip.availableSeats == 10);
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(ValueKey('date-${date.year}-${date.month}-${date.day}')),
+    );
+    await tester.pumpAndSettle();
+
+    final bookButton = find.byKey(ValueKey('book-${trip.id}'));
+    await _scrollTripButtonIntoView(tester, bookButton);
+    await tester.tap(bookButton);
+    await tester.pumpAndSettle();
+
+    final addSeatButton = find.byKey(const ValueKey('add-seat'));
+    for (var seats = 1; seats < trip.availableSeats; seats++) {
+      await tester.tap(addSeatButton);
+      await tester.pump();
+    }
+
+    expect(find.text('10'), findsOneWidget);
+    expect(tester.widget<IconButton>(addSeatButton).onPressed, isNull);
+
+    final removeSeatButton = find.byKey(const ValueKey('remove-seat'));
+    for (var seats = 10; seats > 3; seats--) {
+      await tester.tap(removeSeatButton);
+      await tester.pump();
+    }
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('passenger-name')),
+      'Ayyappa Devotee',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('phone-number')),
+      '9876543210',
+    );
+    await tester.tap(find.byKey(const ValueKey('confirm-booking')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking confirmed'), findsOneWidget);
+    expect(find.text('7 seats left · ₹120 per seat'), findsOneWidget);
+    expect(
+      (await api.getTrips(
+        route.id,
+        date,
+      )).singleWhere((candidate) => candidate.id == trip.id).availableSeats,
+      7,
+    );
   });
 
   testWidgets('departed and full trips disable booking actions', (
@@ -122,7 +187,9 @@ void main() {
     final departedTrip = todaysTrips.firstWhere(
       (trip) => trip.isDepartedAt(fixedNow),
     );
-    final fullTrip = todaysTrips.firstWhere(
+    final fullDate = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 4);
+    final futureTrips = await api.getTrips(routes.first.id, fullDate);
+    final fullTrip = futureTrips.firstWhere(
       (trip) => !trip.isDepartedAt(fixedNow) && trip.isFull,
     );
 
@@ -136,19 +203,19 @@ void main() {
     await tester.pumpAndSettle();
 
     final departedFinder = find.byKey(ValueKey('book-${departedTrip.id}'));
-    await tester.scrollUntilVisible(
-      departedFinder,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await _scrollTripButtonIntoView(tester, departedFinder);
     expect(tester.widget<FilledButton>(departedFinder).onPressed, isNull);
 
-    final fullFinder = find.byKey(ValueKey('book-${fullTrip.id}'));
-    await tester.scrollUntilVisible(
-      fullFinder,
-      200,
-      scrollable: find.byType(Scrollable).first,
+    await _scrollTripListToTop(tester);
+    await tester.tap(
+      find.byKey(
+        ValueKey('date-${fullDate.year}-${fullDate.month}-${fullDate.day}'),
+      ),
     );
+    await tester.pumpAndSettle();
+
+    final fullFinder = find.byKey(ValueKey('book-${fullTrip.id}'));
+    await _scrollTripButtonIntoView(tester, fullFinder);
     expect(tester.widget<FilledButton>(fullFinder).onPressed, isNull);
   });
 
@@ -207,11 +274,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final bookButton = find.byKey(ValueKey('book-${bookableTrip.id}'));
-      await tester.scrollUntilVisible(
-        bookButton,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await _scrollTripButtonIntoView(tester, bookButton);
       await tester.tap(bookButton);
       await tester.pumpAndSettle();
 
@@ -247,9 +310,31 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Temporary network error'), findsNothing);
-      expect(find.byKey(ValueKey('book-${bookableTrip.id}')), findsOneWidget);
+      await _scrollTripButtonIntoView(tester, bookButton);
+      expect(bookButton, findsOneWidget);
     },
   );
+}
+
+Future<void> _scrollTripButtonIntoView(
+  WidgetTester tester,
+  Finder button,
+) async {
+  final tripList = find.byKey(const ValueKey('trip-list-scroll'));
+  final scrollable = find
+      .descendant(of: tripList, matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(button, 160, scrollable: scrollable);
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollTripListToTop(WidgetTester tester) async {
+  await tester.drag(
+    find.byKey(const ValueKey('trip-list-scroll')),
+    const Offset(0, 600),
+  );
+  await tester.pumpAndSettle();
 }
 
 class _ToggleFailureShuttleRepository implements ShuttleRepository {

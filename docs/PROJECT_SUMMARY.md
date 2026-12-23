@@ -9,6 +9,10 @@
   Departed and full trips cannot be booked.
 - A booking form collects a passenger name, mobile number, and seat count, then
   displays the booking reference.
+- Form validation runs before submission; the seat selector cannot exceed the
+  trip's remaining capacity.
+- Loading, empty-trip, and API error states are shown with a retry action where
+  applicable.
 - The selected route and date are saved with `shared_preferences`.
 - A configurable in-memory mock API simulates network latency and failures and
   manages routes, trips, bookings, and seat inventory.
@@ -89,4 +93,6 @@ flutter test
 
 Tests cover mock data seeding, booking/cancellation inventory updates,
 concurrent seat contention, configured network failure, and a widget-level
-trip-to-booking flow.
+trip-to-booking flow. The P1 acceptance widget test books three seats on a trip
+with ten remaining, verifies seven remain, and confirms the form cannot select
+an eleventh seat.
