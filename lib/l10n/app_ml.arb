@@ -64,5 +64,14 @@
   "languagePreferenceError": "ഭാഷാ ക്രമീകരണം സംരക്ഷിക്കാനോ ലഭ്യമാക്കാനോ കഴിഞ്ഞില്ല: {error}",
   "unsupportedLanguagePreference": "സംരക്ഷിച്ച ഭാഷാ ക്രമീകരണം പിന്തുണയ്ക്കുന്നില്ല.",
   "timeInIst": "{time} IST",
-  "bookTripSemanticLabel": "{route}: {time}-ന് പുറപ്പെടുന്ന യാത്ര. {action}"
+  "bookTripSemanticLabel": "{route}: {time}-ന് പുറപ്പെടുന്ന യാത്ര. {action}",
+  "splashHeadline": "തീർത്ഥാടക ഷട്ടിൽ\nബുക്കിങ് എളുപ്പമാക്കാം",
+  "splashSubtitle": "ബസ് സ്റ്റാൻഡിലെ നീണ്ട വരികൾ ഒഴിവാക്കി നിങ്ങളുടെ ഉത്സവ ഷട്ടിൽ സീറ്റ് നിമിഷങ്ങൾക്കുള്ളിൽ ഉറപ്പാക്കൂ.",
+  "getStarted": "ആരംഭിക്കുക",
+  "shareOnWhatsApp": "വാട്സ്ആപ്പിൽ പങ്കിടുക",
+  "shareTripLink": "യാത്രാ ലിങ്ക് പങ്കിടുക",
+  "whatsappShareReady": "വാട്സ്ആപ്പിൽ പങ്കിടാനുള്ള ലിങ്ക് പകർത്തി",
+  "deepLinkLabel": "ഡീപ് ലിങ്ക്",
+  "copyDeepLink": "ലിങ്ക് പകർത്തുക",
+  "close": "അടയ്ക്കുക"
 }

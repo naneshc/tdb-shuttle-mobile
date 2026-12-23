@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/progress/shuttle_progress.dart';
+import 'shuttle_theme.dart';
 import '../gen_l10n/app_localizations.dart';
 import '../features/shuttle/data/datasources/mock_shuttle_api.dart';
 import '../features/shuttle/data/repositories/mock_shuttle_repository.dart';
@@ -19,6 +20,7 @@ import '../features/shuttle/domain/usecases/selection_use_cases.dart';
 import '../features/shuttle/domain/usecases/shuttle_use_cases.dart';
 import '../features/shuttle/presentation/bloc/shuttle_bloc.dart';
 import '../features/shuttle/presentation/pages/shuttle_pages.dart';
+import '../features/shuttle/presentation/pages/splash_page.dart';
 
 class ShuttleApp extends StatefulWidget {
   ShuttleApp({
@@ -28,6 +30,8 @@ class ShuttleApp extends StatefulWidget {
     SelectionRepository? selectionRepository,
     ShuttleProgress? progress,
     this.initialLocation = '/',
+    this.showSplash = false,
+    this.onShareToWhatsApp,
     DateTime Function()? clock,
   }) : shuttleRepository =
            shuttleRepository ??
@@ -44,6 +48,9 @@ class ShuttleApp extends StatefulWidget {
   final SelectionRepository selectionRepository;
   final ShuttleProgress progress;
   final String initialLocation;
+  final bool showSplash;
+  final Future<void> Function(Uri whatsappUri, String message)?
+  onShareToWhatsApp;
   final DateTime Function() clock;
 
   @override
@@ -62,8 +69,12 @@ class _ShuttleAppState extends State<ShuttleApp> {
   void initState() {
     super.initState();
     unawaited(_restoreLanguage());
+    final normalizedLocation = _normalizeInitialLocation(widget.initialLocation);
+    final startLocation = widget.showSplash && normalizedLocation == '/'
+        ? '/splash'
+        : normalizedLocation;
     _router = GoRouter(
-      initialLocation: _normalizeInitialLocation(widget.initialLocation),
+      initialLocation: startLocation,
       redirect: (context, state) {
         if (state.uri.scheme == 'tdbshuttle' && state.uri.host == 'trips') {
           return _tripsLocation(state.uri.queryParameters);
@@ -75,12 +86,20 @@ class _ShuttleAppState extends State<ShuttleApp> {
       },
       routes: [
         GoRoute(
+          path: '/splash',
+          builder: (context, state) => SplashPage(
+            onGetStarted: () => context.go('/trips'),
+            onLanguageChanged: _changeLanguage,
+          ),
+        ),
+        GoRoute(
           path: '/trips',
           builder: (context, state) {
             final deepLink = _deepLinkFromUri(state.uri);
             return TripListPage(
               clock: widget.clock,
               onLanguageChanged: _changeLanguage,
+              onShareToWhatsApp: widget.onShareToWhatsApp,
               deepLinkRouteCode: deepLink?.routeCode,
               deepLinkDate: deepLink?.date,
             );
@@ -92,6 +111,7 @@ class _ShuttleAppState extends State<ShuttleApp> {
             tripId: state.pathParameters['tripId']!,
             clock: widget.clock,
             onLanguageChanged: _changeLanguage,
+            onShareToWhatsApp: widget.onShareToWhatsApp,
           ),
         ),
         GoRoute(
@@ -140,16 +160,10 @@ class _ShuttleAppState extends State<ShuttleApp> {
       child: MaterialApp.router(
         locale: _locale,
         supportedLocales: AppLocalizations.supportedLocales,
+        debugShowCheckedModeBanner: false,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF12634E),
-            brightness: Brightness.light,
-          ),
-          scaffoldBackgroundColor: const Color(0xFFF6F7F2),
-          useMaterial3: true,
-        ),
+        theme: ShuttleTheme.light(),
         routerConfig: _router,
         builder: (context, child) => Column(
           children: [

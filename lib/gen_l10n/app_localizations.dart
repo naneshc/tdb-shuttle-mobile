@@ -484,6 +484,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{action}: {route}, departure at {time}'**
   String bookTripSemanticLabel(Object action, Object route, Object time);
+
+  /// No description provided for @splashHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Seamless Pilgrim\nShuttle Booking'**
+  String get splashHeadline;
+
+  /// No description provided for @splashSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip the bus-stand queues and reserve your festival shuttle seat in seconds.'**
+  String get splashSubtitle;
+
+  /// No description provided for @getStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Get Started'**
+  String get getStarted;
+
+  /// No description provided for @shareOnWhatsApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Share on WhatsApp'**
+  String get shareOnWhatsApp;
+
+  /// No description provided for @shareTripLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Share trip link'**
+  String get shareTripLink;
+
+  /// No description provided for @whatsappShareReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep link copied for WhatsApp share'**
+  String get whatsappShareReady;
+
+  /// No description provided for @deepLinkLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep link'**
+  String get deepLinkLabel;
+
+  /// No description provided for @copyDeepLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get copyDeepLink;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
 }
 
 class _AppLocalizationsDelegate

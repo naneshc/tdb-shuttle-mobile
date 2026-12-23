@@ -238,4 +238,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String bookTripSemanticLabel(Object action, Object route, Object time) {
     return '$action: $route, departure at $time';
   }
+
+  @override
+  String get splashHeadline => 'Seamless Pilgrim\nShuttle Booking';
+
+  @override
+  String get splashSubtitle =>
+      'Skip the bus-stand queues and reserve your festival shuttle seat in seconds.';
+
+  @override
+  String get getStarted => 'Get Started';
+
+  @override
+  String get shareOnWhatsApp => 'Share on WhatsApp';
+
+  @override
+  String get shareTripLink => 'Share trip link';
+
+  @override
+  String get whatsappShareReady => 'Deep link copied for WhatsApp share';
+
+  @override
+  String get deepLinkLabel => 'Deep link';
+
+  @override
+  String get copyDeepLink => 'Copy link';
+
+  @override
+  String get close => 'Close';
 }

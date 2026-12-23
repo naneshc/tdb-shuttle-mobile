@@ -170,5 +170,14 @@
       "route": {},
       "time": {}
     }
-  }
+  },
+  "splashHeadline": "Seamless Pilgrim\nShuttle Booking",
+  "splashSubtitle": "Skip the bus-stand queues and reserve your festival shuttle seat in seconds.",
+  "getStarted": "Get Started",
+  "shareOnWhatsApp": "Share on WhatsApp",
+  "shareTripLink": "Share trip link",
+  "whatsappShareReady": "Deep link copied for WhatsApp share",
+  "deepLinkLabel": "Deep link",
+  "copyDeepLink": "Copy link",
+  "close": "Close"
 }
