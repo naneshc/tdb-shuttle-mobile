@@ -27,6 +27,8 @@ flutter test
   list, booking form, and My Bookings routes.
 - Route/date selection is restored between launches, and trip links use the
   `tdbshuttle://trips?route=NLK-PMB&date=2026-12-27` scheme.
+- Accessible semantics, screen-reader announcements, and English/Malayalam
+  localization (`en` / `ml`) with persisted language preference.
 
 ## Mock API
 

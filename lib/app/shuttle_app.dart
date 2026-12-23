@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/progress/shuttle_progress.dart';
+import '../gen_l10n/app_localizations.dart';
 import '../features/shuttle/data/datasources/mock_shuttle_api.dart';
 import '../features/shuttle/data/repositories/mock_shuttle_repository.dart';
+import '../features/shuttle/data/repositories/shared_preferences_language_repository.dart';
 import '../features/shuttle/data/repositories/shared_preferences_selection_repository.dart';
+import '../features/shuttle/domain/repositories/language_repository.dart';
 import '../features/shuttle/domain/repositories/selection_repository.dart';
 import '../features/shuttle/domain/repositories/shuttle_repository.dart';
 import '../features/shuttle/domain/usecases/selection_use_cases.dart';
@@ -20,6 +24,7 @@ class ShuttleApp extends StatefulWidget {
   ShuttleApp({
     super.key,
     ShuttleRepository? shuttleRepository,
+    LanguageRepository? languageRepository,
     SelectionRepository? selectionRepository,
     ShuttleProgress? progress,
     this.initialLocation = '/',
@@ -27,12 +32,15 @@ class ShuttleApp extends StatefulWidget {
   }) : shuttleRepository =
            shuttleRepository ??
            MockShuttleRepository(MockShuttleApi(clock: clock)),
+       languageRepository =
+           languageRepository ?? const SharedPreferencesLanguageRepository(),
        selectionRepository =
            selectionRepository ?? const SharedPreferencesSelectionRepository(),
        progress = progress ?? ShuttleProgress(),
        clock = clock ?? DateTime.now;
 
   final ShuttleRepository shuttleRepository;
+  final LanguageRepository languageRepository;
   final SelectionRepository selectionRepository;
   final ShuttleProgress progress;
   final String initialLocation;
@@ -45,10 +53,15 @@ class ShuttleApp extends StatefulWidget {
 class _ShuttleAppState extends State<ShuttleApp> {
   late final ShuttleBloc _bloc;
   late final GoRouter _router;
+  Locale _locale = const Locale('en');
+  String? _languageError;
+  bool _unsupportedLanguage = false;
+  bool _languageWasChanged = false;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_restoreLanguage());
     _router = GoRouter(
       initialLocation: _normalizeInitialLocation(widget.initialLocation),
       redirect: (context, state) {
@@ -67,6 +80,7 @@ class _ShuttleAppState extends State<ShuttleApp> {
             final deepLink = _deepLinkFromUri(state.uri);
             return TripListPage(
               clock: widget.clock,
+              onLanguageChanged: _changeLanguage,
               deepLinkRouteCode: deepLink?.routeCode,
               deepLinkDate: deepLink?.date,
             );
@@ -77,11 +91,15 @@ class _ShuttleAppState extends State<ShuttleApp> {
           builder: (context, state) => BookingPage(
             tripId: state.pathParameters['tripId']!,
             clock: widget.clock,
+            onLanguageChanged: _changeLanguage,
           ),
         ),
         GoRoute(
           path: '/bookings',
-          builder: (context, state) => BookingsPage(clock: widget.clock),
+          builder: (context, state) => BookingsPage(
+            clock: widget.clock,
+            onLanguageChanged: _changeLanguage,
+          ),
         ),
       ],
     );
@@ -120,7 +138,10 @@ class _ShuttleAppState extends State<ShuttleApp> {
     child: BlocProvider<ShuttleBloc>.value(
       value: _bloc,
       child: MaterialApp.router(
-        title: 'Pilgrim Shuttle',
+        locale: _locale,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF12634E),
@@ -132,6 +153,27 @@ class _ShuttleAppState extends State<ShuttleApp> {
         routerConfig: _router,
         builder: (context, child) => Column(
           children: [
+            if (_languageError != null)
+              MaterialBanner(
+                content: Text(
+                  _unsupportedLanguage
+                      ? AppLocalizations.of(
+                          context,
+                        )!.unsupportedLanguagePreference
+                      : AppLocalizations.of(
+                          context,
+                        )!.languagePreferenceError(_languageError!),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _languageError = null;
+                      _unsupportedLanguage = false;
+                    }),
+                    child: Text(AppLocalizations.of(context)!.dismiss),
+                  ),
+                ],
+              ),
             Consumer<ShuttleProgress>(
               builder: (context, progress, _) => progress.isBusy
                   ? const LinearProgressIndicator(minHeight: 3)
@@ -143,6 +185,61 @@ class _ShuttleAppState extends State<ShuttleApp> {
       ),
     ),
   );
+
+  Future<void> _restoreLanguage() async {
+    try {
+      final languageCode = await widget.languageRepository.loadLanguageCode();
+      if (!mounted || _languageWasChanged || languageCode == null) return;
+      if (!AppLocalizations.supportedLocales.any(
+        (locale) => locale.languageCode == languageCode,
+      )) {
+        setState(() {
+          _unsupportedLanguage = true;
+          _languageError = 'unsupported';
+        });
+        return;
+      }
+      await initializeDateFormatting(languageCode);
+      if (!mounted || _languageWasChanged) return;
+      setState(() {
+        _locale = Locale(languageCode);
+        _languageError = null;
+        _unsupportedLanguage = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _languageError = error.toString();
+          _unsupportedLanguage = false;
+        });
+      }
+    }
+  }
+
+  void _changeLanguage(String languageCode) {
+    unawaited(_saveLanguage(languageCode));
+  }
+
+  Future<void> _saveLanguage(String languageCode) async {
+    _languageWasChanged = true;
+    try {
+      await initializeDateFormatting(languageCode);
+      await widget.languageRepository.saveLanguageCode(languageCode);
+      if (!mounted) return;
+      setState(() {
+        _locale = Locale(languageCode);
+        _languageError = null;
+        _unsupportedLanguage = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _languageError = error.toString();
+          _unsupportedLanguage = false;
+        });
+      }
+    }
+  }
 }
 
 class _TripDeepLink {

@@ -115,8 +115,12 @@ xcrun simctl openurl booted "tdbshuttle://trips?route=NLK-PMB&date=2026-12-27"
 The route parameter uses the route's deep-link code (`NLK-PMB`, `PMB-SAN`, or
 `SAN-PMB`); the date is `YYYY-MM-DD`.
 
-Booking idempotency/safe-submit behavior is implemented. Accessibility
-refinements and Malayalam localization remain planned.
+- Accessibility semantics, screen-reader announcements, 48dp minimum touch
+  targets, and large-text layout support are implemented across the shuttle
+  flows.
+- English (`en`) and Malayalam (`ml`) localization is implemented with `intl`,
+  ARB resources, localized route/date/time formatting, and persisted language
+  selection (`SharedPreferencesLanguageRepository`).
 
 ## Verification
 
@@ -128,6 +132,7 @@ flutter test
 Tests cover mock data seeding, booking/cancellation inventory updates and
 departure guards, optimistic cancellation rollback, concurrent seat contention,
 configured network failure, IST conversion, deep-link route/date selection,
-restoration, and stale-response ordering. The P1 acceptance widget test books
-three seats on a trip with ten remaining, verifies seven remain, and confirms
-the form cannot select an eleventh seat.
+restoration, stale-response ordering, screen-reader semantics and
+announcements, and Malayalam localization persistence. The P1 acceptance widget
+test books three seats on a trip with ten remaining, verifies seven remain, and
+confirms the form cannot select an eleventh seat.

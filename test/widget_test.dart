@@ -326,6 +326,10 @@ void main() {
 
     expect(find.text('Network error. Please try again.'), findsOneWidget);
     expect(
+      tester.takeAnnouncements().map((announcement) => announcement.message),
+      contains('Booking failed: Network error. Please try again.'),
+    );
+    expect(
       tester
           .widget<TextFormField>(find.byKey(const ValueKey('passenger-name')))
           .controller!
