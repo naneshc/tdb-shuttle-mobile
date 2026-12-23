@@ -17,6 +17,9 @@ class MockShuttleRepository implements ShuttleRepository {
       api.getTrips(routeId, date);
 
   @override
+  Future<ShuttleTrip> getTrip(String tripId) => api.getTrip(tripId);
+
+  @override
   Future<Booking> createBooking(BookingRequest request) =>
       api.createBooking(request);
 

@@ -22,6 +22,14 @@ class GetTrips {
   }) => repository.getTrips(routeId, date);
 }
 
+class GetTrip {
+  const GetTrip(this.repository);
+
+  final ShuttleRepository repository;
+
+  Future<ShuttleTrip> call(String tripId) => repository.getTrip(tripId);
+}
+
 class CreateBooking {
   const CreateBooking(this.repository);
 

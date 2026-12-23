@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/progress/shuttle_progress.dart';
+import '../../../../core/time/indian_standard_time.dart';
 import '../../domain/entities/booking.dart';
 import '../../domain/entities/saved_selection.dart';
 import '../../domain/entities/shuttle_route.dart';
@@ -56,6 +57,18 @@ class BookingFormOpened extends ShuttleEvent {
   const BookingFormOpened();
 }
 
+class BookingsRequested extends ShuttleEvent {
+  const BookingsRequested(this.phone);
+
+  final String phone;
+}
+
+class BookingCancellationRequested extends ShuttleEvent {
+  const BookingCancellationRequested(this.bookingId);
+
+  final String bookingId;
+}
+
 class ShuttleState {
   const ShuttleState({
     required this.routes,
@@ -65,8 +78,13 @@ class ShuttleState {
     required this.selectionHistory,
     required this.isLoading,
     required this.isSubmitting,
+    required this.bookings,
+    required this.bookingTrips,
+    required this.isLoadingBookings,
+    required this.bookingsPhone,
     this.error,
     this.bookingError,
+    this.bookingsError,
     this.booking,
   });
 
@@ -74,10 +92,14 @@ class ShuttleState {
     routes: const [],
     trips: const [],
     selectedRouteId: null,
-    selectedDate: _dateOnly(today ?? DateTime.now()),
+    selectedDate: today ?? IndianStandardTime.today(DateTime.now()),
     selectionHistory: const [],
     isLoading: true,
     isSubmitting: false,
+    bookings: const [],
+    bookingTrips: const {},
+    isLoadingBookings: false,
+    bookingsPhone: null,
   );
 
   final List<ShuttleRoute> routes;
@@ -87,8 +109,13 @@ class ShuttleState {
   final List<SavedSelection> selectionHistory;
   final bool isLoading;
   final bool isSubmitting;
+  final List<Booking> bookings;
+  final Map<String, ShuttleTrip> bookingTrips;
+  final bool isLoadingBookings;
+  final String? bookingsPhone;
   final String? error;
   final String? bookingError;
+  final String? bookingsError;
   final Booking? booking;
 
   ShuttleState copyWith({
@@ -100,10 +127,17 @@ class ShuttleState {
     List<SavedSelection>? selectionHistory,
     bool? isLoading,
     bool? isSubmitting,
+    List<Booking>? bookings,
+    Map<String, ShuttleTrip>? bookingTrips,
+    bool? isLoadingBookings,
+    String? bookingsPhone,
+    bool clearBookingsPhone = false,
     String? error,
     bool clearError = false,
     String? bookingError,
     bool clearBookingError = false,
+    String? bookingsError,
+    bool clearBookingsError = false,
     Booking? booking,
     bool clearBooking = false,
   }) => ShuttleState(
@@ -116,8 +150,17 @@ class ShuttleState {
     selectionHistory: selectionHistory ?? this.selectionHistory,
     isLoading: isLoading ?? this.isLoading,
     isSubmitting: isSubmitting ?? this.isSubmitting,
+    bookings: bookings ?? this.bookings,
+    bookingTrips: bookingTrips ?? this.bookingTrips,
+    isLoadingBookings: isLoadingBookings ?? this.isLoadingBookings,
+    bookingsPhone: clearBookingsPhone
+        ? null
+        : bookingsPhone ?? this.bookingsPhone,
     error: clearError ? null : error ?? this.error,
     bookingError: clearBookingError ? null : bookingError ?? this.bookingError,
+    bookingsError: clearBookingsError
+        ? null
+        : bookingsError ?? this.bookingsError,
     booking: clearBooking ? null : booking ?? this.booking,
   );
 }
@@ -127,12 +170,19 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
     required this.getRoutes,
     required this.getTrips,
     required this.createBooking,
+    required this.getBookings,
+    required this.getTrip,
+    required this.cancelBooking,
     required this.loadSelection,
     required this.saveSelection,
     required this.progress,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now,
-       super(ShuttleState.initial(today: (clock ?? DateTime.now)())) {
+       super(
+         ShuttleState.initial(
+           today: IndianStandardTime.today((clock ?? DateTime.now)()),
+         ),
+       ) {
     on<DashboardStarted>(_onDashboardStarted);
     on<DeepLinkOpened>(_onDeepLinkOpened);
     on<RouteSelected>(_onRouteSelected);
@@ -141,17 +191,24 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
     on<SelectionBackPressed>(_onSelectionBackPressed);
     on<BookingFormOpened>(_onBookingFormOpened);
     on<BookingSubmitted>(_onBookingSubmitted);
+    on<BookingsRequested>(_onBookingsRequested);
+    on<BookingCancellationRequested>(_onBookingCancellationRequested);
   }
 
   final GetRoutes getRoutes;
   final GetTrips getTrips;
   final CreateBooking createBooking;
+  final GetBookings getBookings;
+  final GetTrip getTrip;
+  final CancelBooking cancelBooking;
   final LoadSelection loadSelection;
   final SaveSelection saveSelection;
   final ShuttleProgress progress;
   final DateTime Function() _clock;
   int _selectionRequestId = 0;
   bool _bookingSubmissionInFlight = false;
+  int _bookingsRequestId = 0;
+  final Set<String> _cancellationsInFlight = {};
   Future<void> _selectionSaveQueue = Future<void>.value();
 
   Future<void> _onDashboardStarted(
@@ -178,7 +235,7 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
           (routes.any((route) => route.id == saved?.routeId)
               ? saved!.routeId
               : routes.first.id);
-      final today = _dateOnly(_clock());
+      final today = IndianStandardTime.today(_clock());
       final latestDate = today.add(const Duration(days: 6));
       final savedDate = saved == null ? null : _dateOnly(saved.date);
       final selectedDate = event.date != null
@@ -385,6 +442,126 @@ class ShuttleBloc extends Bloc<ShuttleEvent, ShuttleState> {
       emit(state.copyWith(isSubmitting: false, bookingError: error.toString()));
     } finally {
       _bookingSubmissionInFlight = false;
+      progress.finish();
+    }
+  }
+
+  Future<void> _onBookingsRequested(
+    BookingsRequested event,
+    Emitter<ShuttleState> emit,
+  ) async {
+    final phone = event.phone.trim();
+    if (phone.isEmpty) return;
+
+    final requestId = ++_bookingsRequestId;
+    progress.start();
+    emit(
+      state.copyWith(
+        bookings: const [],
+        bookingTrips: const {},
+        isLoadingBookings: true,
+        bookingsPhone: phone,
+        clearBookingsError: true,
+      ),
+    );
+    try {
+      final bookings = await getBookings(phone);
+      final trips = await Future.wait(
+        bookings.map((booking) => getTrip(booking.tripId)),
+      );
+      if (requestId != _bookingsRequestId) return;
+      emit(
+        state.copyWith(
+          bookings: bookings,
+          bookingTrips: {for (final trip in trips) trip.id: trip},
+          isLoadingBookings: false,
+          clearBookingsError: true,
+        ),
+      );
+    } catch (error) {
+      if (requestId == _bookingsRequestId) {
+        emit(
+          state.copyWith(
+            isLoadingBookings: false,
+            bookingsError: error.toString(),
+          ),
+        );
+      }
+    } finally {
+      progress.finish();
+    }
+  }
+
+  Future<void> _onBookingCancellationRequested(
+    BookingCancellationRequested event,
+    Emitter<ShuttleState> emit,
+  ) async {
+    if (_cancellationsInFlight.contains(event.bookingId)) return;
+    Booking? previousBooking;
+    for (final booking in state.bookings) {
+      if (booking.id == event.bookingId) {
+        previousBooking = booking;
+        break;
+      }
+    }
+    if (previousBooking == null ||
+        previousBooking.status != BookingStatus.active) {
+      return;
+    }
+    final trip = state.bookingTrips[previousBooking.tripId];
+    if (trip == null) {
+      emit(
+        state.copyWith(bookingsError: 'The booked trip could not be found.'),
+      );
+      return;
+    }
+    if (trip.isDepartedAt(_clock())) {
+      emit(
+        state.copyWith(
+          bookingsError:
+              'This trip has already departed and cannot be cancelled.',
+        ),
+      );
+      return;
+    }
+
+    _cancellationsInFlight.add(event.bookingId);
+    progress.start();
+    final optimisticBooking = previousBooking.copyWith(
+      status: BookingStatus.cancelled,
+    );
+    emit(
+      state.copyWith(
+        bookings: [
+          for (final booking in state.bookings)
+            booking.id == event.bookingId ? optimisticBooking : booking,
+        ],
+        clearBookingsError: true,
+      ),
+    );
+    try {
+      final cancelledBooking = await cancelBooking(event.bookingId);
+      emit(
+        state.copyWith(
+          bookings: [
+            for (final booking in state.bookings)
+              booking.id == event.bookingId ? cancelledBooking : booking,
+          ],
+          clearBookingsError: true,
+        ),
+      );
+    } catch (error) {
+      emit(
+        state.copyWith(
+          bookings: [
+            for (final booking in state.bookings)
+              booking.id == event.bookingId ? previousBooking : booking,
+          ],
+          bookingsError: error.toString(),
+        ),
+      );
+    } finally {
+      _cancellationsInFlight.remove(event.bookingId);
       progress.finish();
     }
   }

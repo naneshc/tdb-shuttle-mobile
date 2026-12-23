@@ -79,6 +79,10 @@ class _ShuttleAppState extends State<ShuttleApp> {
             clock: widget.clock,
           ),
         ),
+        GoRoute(
+          path: '/bookings',
+          builder: (context, state) => BookingsPage(clock: widget.clock),
+        ),
       ],
     );
     final deepLink =
@@ -87,6 +91,9 @@ class _ShuttleAppState extends State<ShuttleApp> {
     _bloc = ShuttleBloc(
       getRoutes: GetRoutes(widget.shuttleRepository),
       getTrips: GetTrips(widget.shuttleRepository),
+      getBookings: GetBookings(widget.shuttleRepository),
+      getTrip: GetTrip(widget.shuttleRepository),
+      cancelBooking: CancelBooking(widget.shuttleRepository),
       createBooking: CreateBooking(widget.shuttleRepository),
       loadSelection: LoadSelection(widget.selectionRepository),
       saveSelection: SaveSelection(widget.selectionRepository),

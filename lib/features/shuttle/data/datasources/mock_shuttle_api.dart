@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../../../../core/time/indian_standard_time.dart';
 import '../../domain/entities/booking.dart';
 import '../../domain/entities/shuttle_route.dart';
 import '../../domain/entities/shuttle_trip.dart';
@@ -66,10 +67,27 @@ class MockShuttleApi {
     }
 
     return List.unmodifiable(
-      trips.where((trip) => _sameDay(trip.departureAt, date)).toList()..sort(
-        (first, second) => first.departureAt.compareTo(second.departureAt),
-      ),
+      trips
+          .where(
+            (trip) => _sameDay(
+              IndianStandardTime.fromInstant(trip.departureAt),
+              date,
+            ),
+          )
+          .toList()
+        ..sort(
+          (first, second) => first.departureAt.compareTo(second.departureAt),
+        ),
     );
+  }
+
+  Future<ShuttleTrip> getTrip(String tripId) async {
+    await _beforeCall();
+    final trip = _findTrip(tripId);
+    if (trip == null) {
+      throw const MockApiException('The booked trip could not be found.');
+    }
+    return trip;
   }
 
   Future<Booking> createBooking(BookingRequest request) async {
@@ -159,6 +177,11 @@ class MockShuttleApi {
     if (trip == null) {
       throw const MockApiException('The booked trip could not be found.');
     }
+    if (trip.isDepartedAt(_clock())) {
+      throw const MockApiException(
+        'This trip has already departed and cannot be cancelled.',
+      );
+    }
 
     final cancelled = booking.copyWith(status: BookingStatus.cancelled);
     _bookings[bookingId] = cancelled;
@@ -222,7 +245,7 @@ class MockShuttleApi {
 
   List<ShuttleTrip> _seedTrips(ShuttleRoute route) {
     final routeIndex = routes.indexOf(route);
-    final today = _dateOnly(_clock());
+    final today = IndianStandardTime.today(_clock());
     const departureHours = [6, 9, 12, 15];
     return [
       for (var day = 0; day < 7; day++)
@@ -232,11 +255,9 @@ class MockShuttleApi {
                 '${route.id}-${_dateId(today.add(Duration(days: day)))}-'
                 '${departureHours[slot].toString().padLeft(2, '0')}00',
             routeId: route.id,
-            departureAt: DateTime(
-              today.year,
-              today.month,
-              today.day + day,
-              departureHours[slot],
+            departureAt: IndianStandardTime.at(
+              DateTime(today.year, today.month, today.day + day),
+              hour: departureHours[slot],
             ),
             seatCapacity: 40,
             availableSeats: (day + routeIndex + slot) % 7 == 0
@@ -246,9 +267,6 @@ class MockShuttleApi {
           ),
     ];
   }
-
-  static DateTime _dateOnly(DateTime date) =>
-      DateTime(date.year, date.month, date.day);
 
   static bool _sameDay(DateTime first, DateTime second) =>
       first.year == second.year &&

@@ -88,6 +88,48 @@ void main() {
       },
     );
 
+    test('a departed trip cannot be cancelled', () async {
+      var currentTime = now;
+      final api = MockShuttleApi(
+        failureRate: 0,
+        minLatency: Duration.zero,
+        maxLatency: Duration.zero,
+        clock: () => currentTime,
+      );
+      final route = (await api.getRoutes()).first;
+      final trip = (await api.getTrips(route.id, now)).firstWhere(
+        (trip) => trip.departureAt.isAfter(currentTime),
+      );
+      final booking = await api.createBooking(
+        BookingRequest(
+          tripId: trip.id,
+          passengerName: 'Devotee',
+          phone: '9876543210',
+          seats: 1,
+          idempotencyKey: 'cancel-after-departure',
+        ),
+      );
+      currentTime = trip.departureAt;
+
+      await expectLater(
+        api.cancelBooking(booking.id),
+        throwsA(
+          isA<MockApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('already departed'),
+          ),
+        ),
+      );
+      expect((await api.getBookings(booking.phone)).single.status, BookingStatus.active);
+      expect(
+        (await api.getTrips(route.id, now))
+            .singleWhere((candidate) => candidate.id == trip.id)
+            .availableSeats,
+        trip.availableSeats - 1,
+      );
+    });
+
     test('concurrent bookings cannot sell the same remaining seats', () async {
       final api = createApi();
       final route = (await api.getRoutes()).first;

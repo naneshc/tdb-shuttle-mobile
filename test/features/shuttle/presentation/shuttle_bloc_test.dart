@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tdb_shuttle_mobile/core/progress/shuttle_progress.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/data/datasources/mock_shuttle_api.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/booking.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_route.dart';
 import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_trip.dart';
@@ -43,6 +44,9 @@ void main() {
       getRoutes: GetRoutes(repository),
       getTrips: GetTrips(repository),
       createBooking: CreateBooking(repository),
+      getBookings: GetBookings(repository),
+      getTrip: GetTrip(repository),
+      cancelBooking: CancelBooking(repository),
       loadSelection: LoadSelection(selectionRepository),
       saveSelection: SaveSelection(selectionRepository),
       progress: progress,
@@ -89,6 +93,9 @@ void main() {
       getRoutes: GetRoutes(repository),
       getTrips: GetTrips(repository),
       createBooking: CreateBooking(repository),
+      getBookings: GetBookings(repository),
+      getTrip: GetTrip(repository),
+      cancelBooking: CancelBooking(repository),
       loadSelection: LoadSelection(selectionRepository),
       saveSelection: SaveSelection(selectionRepository),
       progress: progress,
@@ -126,6 +133,83 @@ void main() {
     await bloc.close();
     progress.dispose();
   });
+
+  test(
+    'cancellation is optimistic and rolls back with an error on failure',
+    () async {
+      final now = DateTime(2026, 12, 23, 11);
+      final route = const ShuttleRoute(
+        id: 'nilakkal-pamba',
+        deepLinkCode: 'NLK-PMB',
+        origin: 'Nilakkal',
+        destination: 'Pamba',
+        durationMinutes: 45,
+        fareRupees: 120,
+      );
+      final trip = _trip('booking-trip', route.id, now);
+      final booking = Booking(
+        id: 'SH-1',
+        tripId: trip.id,
+        passengerName: 'Devotee',
+        phone: '9876543210',
+        seats: 2,
+        status: BookingStatus.active,
+        createdAt: now,
+      );
+      final repository = _CancellationRepository(
+        route: route,
+        trip: trip,
+        booking: booking,
+      );
+      final selectionRepository = MemorySelectionRepository();
+      final progress = ShuttleProgress();
+      final bloc = ShuttleBloc(
+        getRoutes: GetRoutes(repository),
+        getTrips: GetTrips(repository),
+        createBooking: CreateBooking(repository),
+        getBookings: GetBookings(repository),
+        getTrip: GetTrip(repository),
+        cancelBooking: CancelBooking(repository),
+        loadSelection: LoadSelection(selectionRepository),
+        saveSelection: SaveSelection(selectionRepository),
+        progress: progress,
+        clock: () => now,
+      );
+      final dashboardLoaded = bloc.stream.firstWhere(
+        (state) => state.routes.isNotEmpty && !state.isLoading,
+      );
+      bloc.add(const DashboardStarted());
+      await dashboardLoaded;
+
+      final bookingsLoaded = bloc.stream.firstWhere(
+        (state) => state.bookings.length == 1 && !state.isLoadingBookings,
+      );
+      bloc.add(const BookingsRequested('9876543210'));
+      await bookingsLoaded;
+
+      final optimisticUpdate = bloc.stream.firstWhere(
+        (state) => state.bookings.single.status == BookingStatus.cancelled,
+      );
+      bloc.add(const BookingCancellationRequested('SH-1'));
+      await optimisticUpdate;
+
+      final rolledBack = bloc.stream.firstWhere(
+        (state) =>
+            state.bookings.single.status == BookingStatus.active &&
+            state.bookingsError != null,
+      );
+      repository.cancellationResponse.completeError(
+        const MockApiException('Network error. Please try again.'),
+      );
+      await rolledBack;
+
+      expect(bloc.state.bookings.single.status, BookingStatus.active);
+      expect(bloc.state.bookingsError, 'Network error. Please try again.');
+
+      await bloc.close();
+      progress.dispose();
+    },
+  );
 }
 
 ShuttleTrip _trip(String id, String routeId, DateTime date) => ShuttleTrip(
@@ -180,6 +264,9 @@ class _OutOfOrderShuttleRepository implements ShuttleRepository {
   }
 
   @override
+  Future<ShuttleTrip> getTrip(String tripId) => throw UnimplementedError();
+
+  @override
   Future<Booking> createBooking(BookingRequest request) =>
       throw UnimplementedError();
 
@@ -202,6 +289,9 @@ class _DelayedBookingRepository implements ShuttleRepository {
   Future<List<ShuttleTrip>> getTrips(String routeId, DateTime date) async => [];
 
   @override
+  Future<ShuttleTrip> getTrip(String tripId) => throw UnimplementedError();
+
+  @override
   Future<Booking> createBooking(BookingRequest request) {
     bookingCalls++;
     bookingStarted.complete();
@@ -213,6 +303,41 @@ class _DelayedBookingRepository implements ShuttleRepository {
 
   @override
   Future<Booking> cancelBooking(String bookingId) => throw UnimplementedError();
+}
+
+class _CancellationRepository implements ShuttleRepository {
+  _CancellationRepository({
+    required this.route,
+    required this.trip,
+    required this.booking,
+  });
+
+  final ShuttleRoute route;
+  final ShuttleTrip trip;
+  final Booking booking;
+  final Completer<Booking> cancellationResponse = Completer<Booking>();
+
+  @override
+  Future<List<ShuttleRoute>> getRoutes() async => [route];
+
+  @override
+  Future<List<ShuttleTrip>> getTrips(String routeId, DateTime date) async => [
+    trip,
+  ];
+
+  @override
+  Future<ShuttleTrip> getTrip(String tripId) async => trip;
+
+  @override
+  Future<Booking> createBooking(BookingRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<Booking>> getBookings(String phone) async => [booking];
+
+  @override
+  Future<Booking> cancelBooking(String bookingId) =>
+      cancellationResponse.future;
 }
 
 bool _sameDay(DateTime first, DateTime second) =>
