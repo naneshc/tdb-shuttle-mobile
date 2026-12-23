@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/time/indian_standard_time.dart';
 import '../../domain/entities/booking.dart';
 import '../../domain/entities/shuttle_route.dart';
 import '../../domain/entities/shuttle_trip.dart';
@@ -83,6 +84,14 @@ class _TripListPageState extends State<TripListPage> {
             appBar: AppBar(
               title: const Text('Pilgrim shuttle'),
               centerTitle: false,
+              actions: [
+                IconButton(
+                  key: const ValueKey('my-bookings'),
+                  tooltip: 'My bookings',
+                  onPressed: () => context.push('/bookings'),
+                  icon: const Icon(Icons.confirmation_number_outlined),
+                ),
+              ],
             ),
             body: _buildTripList(context, state),
           ),
@@ -177,6 +186,266 @@ class BookingPage extends StatefulWidget {
 
   @override
   State<BookingPage> createState() => _BookingPageState();
+}
+
+class BookingsPage extends StatefulWidget {
+  const BookingsPage({super.key, this.clock = DateTime.now});
+
+  final DateTime Function() clock;
+
+  @override
+  State<BookingsPage> createState() => _BookingsPageState();
+}
+
+class _BookingsPageState extends State<BookingsPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _phoneController = TextEditingController();
+
+  @override
+  void dispose() {
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocBuilder<ShuttleBloc, ShuttleState>(
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(
+            title: const Text('My bookings'),
+            leading: IconButton(
+              tooltip: 'Back to trips',
+              onPressed: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/');
+                }
+              },
+              icon: const Icon(Icons.arrow_back),
+            ),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              Text(
+                'Find your bookings',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              const Text('Enter the mobile number used when booking.'),
+              const SizedBox(height: 16),
+              Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      key: const ValueKey('bookings-phone-number'),
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Mobile number',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (value) {
+                        final phone =
+                            value?.replaceAll(RegExp(r'\s'), '') ?? '';
+                        return RegExp(r'^\+?[0-9]{10,13}$').hasMatch(phone)
+                            ? null
+                            : 'Enter a valid mobile number';
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const ValueKey('find-bookings'),
+                      onPressed: state.isLoadingBookings
+                          ? null
+                          : _findBookings,
+                      child: state.isLoadingBookings
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Find bookings'),
+                    ),
+                  ],
+                ),
+              ),
+              if (state.bookingsError != null) ...[
+                const SizedBox(height: 16),
+                _ErrorPanel(
+                  message: state.bookingsError!,
+                  onRetry: state.bookingsPhone == null
+                      ? null
+                      : () => context.read<ShuttleBloc>().add(
+                          BookingsRequested(state.bookingsPhone!),
+                        ),
+                ),
+              ],
+              if (state.bookingsPhone != null &&
+                  !state.isLoadingBookings) ...[
+                const SizedBox(height: 24),
+                if (state.bookings.isEmpty && state.bookingsError == null)
+                  const _EmptyPanel(
+                    message: 'No bookings were found for this mobile number.',
+                  )
+                else if (state.bookings.isNotEmpty) ...[
+                  Text(
+                    'Your bookings',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final booking in state.bookings)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _BookingCard(
+                        booking: booking,
+                        trip: state.bookingTrips[booking.tripId],
+                        route: _routeFor(
+                          state.routes,
+                          state.bookingTrips[booking.tripId]?.routeId ?? '',
+                        ),
+                        clock: widget.clock,
+                        onCancel: () => _confirmCancellation(
+                          context,
+                          booking,
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      );
+
+  void _findBookings() {
+    if (!_formKey.currentState!.validate()) return;
+    context.read<ShuttleBloc>().add(
+      BookingsRequested(_phoneController.text.replaceAll(RegExp(r'\s'), '')),
+    );
+  }
+
+  Future<void> _confirmCancellation(
+    BuildContext context,
+    Booking booking,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel this booking?'),
+        content: const Text(
+          'Your seats will be released if the cancellation succeeds.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep booking'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-cancellation'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      context.read<ShuttleBloc>().add(
+        BookingCancellationRequested(booking.id),
+      );
+    }
+  }
+}
+
+class _BookingCard extends StatelessWidget {
+  const _BookingCard({
+    required this.booking,
+    required this.trip,
+    required this.route,
+    required this.clock,
+    required this.onCancel,
+  });
+
+  final Booking booking;
+  final ShuttleTrip? trip;
+  final ShuttleRoute? route;
+  final DateTime Function() clock;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final departed = trip != null && trip!.isDepartedAt(clock());
+    final canCancel =
+        booking.status == BookingStatus.active && !departed && trip != null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    route?.name ?? 'Route unavailable',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                _StatusBadge(
+                  key: ValueKey('booking-status-${booking.id}'),
+                  label: booking.status == BookingStatus.cancelled
+                      ? 'Cancelled'
+                      : 'Active',
+                  unavailable: booking.status == BookingStatus.cancelled,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (trip != null) ...[
+              Text(
+                '${_weekday(trip!.departureAt)}, '
+                '${_displayDate(trip!.departureAt)} · '
+                '${_time(trip!.departureAt)}',
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text('${booking.seats} seat(s) · ${booking.passengerName}'),
+            const SizedBox(height: 4),
+            Text(
+              'Booking reference: ${booking.id}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (departed && booking.status == BookingStatus.active) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'This trip has already departed and cannot be cancelled.',
+                key: ValueKey('departed-cancellation-reason'),
+              ),
+            ],
+            if (canCancel) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton(
+                  key: ValueKey('cancel-${booking.id}'),
+                  onPressed: onCancel,
+                  child: const Text('Cancel booking'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _BookingPageState extends State<BookingPage> {
@@ -475,7 +744,7 @@ class _DateSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = clock();
+    final today = IndianStandardTime.today(clock());
     return SizedBox(
       height: 72,
       child: ListView.separated(
@@ -604,7 +873,7 @@ class _SelectedTripCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             '${_time(trip.departureAt)} · ${_weekday(trip.departureAt)}, '
-            '${trip.departureAt.day} ${_month(trip.departureAt.month)}',
+            '${_displayDate(trip.departureAt)}',
           ),
           const SizedBox(height: 4),
           Text(
@@ -650,7 +919,11 @@ class _BookingConfirmation extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.label, required this.unavailable});
+  const _StatusBadge({
+    super.key,
+    required this.label,
+    required this.unavailable,
+  });
 
   final String label;
   final bool unavailable;
@@ -742,14 +1015,20 @@ String _tripsLocation(String routeCode, DateTime date) => Uri(
 ).toString();
 
 String _time(DateTime date) {
-  final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
-  final minute = date.minute.toString().padLeft(2, '0');
-  return '$hour:$minute ${date.hour < 12 ? 'AM' : 'PM'}';
+  final india = IndianStandardTime.fromInstant(date);
+  final hour = india.hour % 12 == 0 ? 12 : india.hour % 12;
+  final minute = india.minute.toString().padLeft(2, '0');
+  return '$hour:$minute ${india.hour < 12 ? 'AM' : 'PM'} IST';
 }
 
 String _weekday(DateTime date) {
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  return weekdays[date.weekday - 1];
+  return weekdays[IndianStandardTime.fromInstant(date).weekday - 1];
+}
+
+String _displayDate(DateTime date) {
+  final india = IndianStandardTime.fromInstant(date);
+  return '${india.day} ${_month(india.month)}';
 }
 
 String _month(int month) {

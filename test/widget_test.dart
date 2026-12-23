@@ -44,9 +44,7 @@ void main() {
     );
     expect(
       tester
-          .widget<ChoiceChip>(
-            find.byKey(const ValueKey('date-2026-12-27')),
-          )
+          .widget<ChoiceChip>(find.byKey(const ValueKey('date-2026-12-27')))
           .selected,
       isTrue,
     );
@@ -80,9 +78,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
-    );
+    await tester.tap(find.byKey(ValueKey('route-${routes[1].deepLinkCode}')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(
@@ -152,9 +148,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.byKey(ValueKey('route-${routes[1].deepLinkCode}')),
-    );
+    await tester.tap(find.byKey(ValueKey('route-${routes[1].deepLinkCode}')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(
@@ -295,9 +289,10 @@ void main() {
     );
     final route = (await api.getRoutes()).first;
     final date = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 1);
-    final trip = (await api.getTrips(route.id, date)).firstWhere(
-      (trip) => trip.availableSeats > 0,
-    );
+    final trip = (await api.getTrips(
+      route.id,
+      date,
+    )).firstWhere((trip) => trip.availableSeats > 0);
 
     await tester.pumpWidget(
       ShuttleApp(
@@ -351,9 +346,10 @@ void main() {
     expect(find.text('Booking confirmed'), findsOneWidget);
     expect(await api.getBookings('9876543210'), hasLength(1));
     expect(
-      (await api.getTrips(route.id, date))
-          .singleWhere((candidate) => candidate.id == trip.id)
-          .availableSeats,
+      (await api.getTrips(
+        route.id,
+        date,
+      )).singleWhere((candidate) => candidate.id == trip.id).availableSeats,
       trip.availableSeats - 1,
     );
   });
@@ -475,6 +471,138 @@ void main() {
     final fullFinder = find.byKey(ValueKey('book-${fullTrip.id}'));
     await _scrollTripButtonIntoView(tester, fullFinder);
     expect(tester.widget<FilledButton>(fullFinder).onPressed, isNull);
+  });
+
+  testWidgets(
+    'my bookings shows itinerary and rolls back a failed cancellation',
+    (tester) async {
+      final api = MockShuttleApi(
+        failureRate: 0,
+        minLatency: Duration.zero,
+        maxLatency: Duration.zero,
+        clock: () => fixedNow,
+      );
+      final route = (await api.getRoutes()).first;
+      final trip = (await api.getTrips(
+        route.id,
+        fixedNow.add(const Duration(days: 1)),
+      )).firstWhere((trip) => trip.availableSeats > 0);
+      final booking = await api.createBooking(
+        BookingRequest(
+          tripId: trip.id,
+          passengerName: 'Ayyappa Devotee',
+          phone: '9876543210',
+          seats: 2,
+          idempotencyKey: 'bookings-cancellation-widget',
+        ),
+      );
+      final repository = _ControlledCancellationRepository(api);
+
+      await tester.pumpWidget(
+        ShuttleApp(
+          shuttleRepository: repository,
+          selectionRepository: MemorySelectionRepository(),
+          clock: () => fixedNow,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('my-bookings')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('bookings-phone-number')),
+        booking.phone,
+      );
+      await tester.tap(find.byKey(const ValueKey('find-bookings')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(route.name), findsOneWidget);
+      expect(
+        find.textContaining('2 seat(s) · Ayyappa Devotee'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('IST'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('booking-status-${booking.id}')),
+          matching: find.text('Active'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(ValueKey('cancel-${booking.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-cancellation')));
+      await tester.pump();
+
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.byKey(ValueKey('cancel-${booking.id}')), findsNothing);
+
+      repository.pendingCancellation!.completeError(
+        const MockApiException('Network error. Please try again.'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('booking-status-${booking.id}')),
+          matching: find.text('Active'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Network error. Please try again.'), findsOneWidget);
+      expect(find.byKey(ValueKey('cancel-${booking.id}')), findsOneWidget);
+    },
+  );
+
+  testWidgets('departed booking has no cancel action and shows the reason', (
+    tester,
+  ) async {
+    var currentTime = DateTime(2026, 12, 23, 5);
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => currentTime,
+    );
+    final route = (await api.getRoutes()).first;
+    final trip = (await api.getTrips(route.id, currentTime)).firstWhere(
+      (trip) =>
+          trip.departureAt.isAfter(currentTime) && trip.availableSeats > 0,
+    );
+    final booking = await api.createBooking(
+      BookingRequest(
+        tripId: trip.id,
+        passengerName: 'Ayyappa Devotee',
+        phone: '9876543210',
+        seats: 1,
+        idempotencyKey: 'departed-booking-widget',
+      ),
+    );
+    currentTime = trip.departureAt;
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => currentTime,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('my-bookings')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('bookings-phone-number')),
+      booking.phone,
+    );
+    await tester.tap(find.byKey(const ValueKey('find-bookings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(route.name), findsOneWidget);
+    expect(
+      find.text('This trip has already departed and cannot be cancelled.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('cancel-${booking.id}')), findsNothing);
   });
 
   testWidgets('trip load failure offers retry and recovers', (tester) async {
@@ -614,6 +742,9 @@ class _ToggleFailureShuttleRepository implements ShuttleRepository {
       api.getTrips(routeId, date);
 
   @override
+  Future<ShuttleTrip> getTrip(String tripId) => api.getTrip(tripId);
+
+  @override
   Future<Booking> createBooking(BookingRequest request) =>
       api.createBooking(request);
 
@@ -634,5 +765,17 @@ class _ControlledBookingRepository extends MockShuttleRepository {
   Future<Booking> createBooking(BookingRequest request) {
     pendingBooking = Completer<Booking>();
     return pendingBooking!.future;
+  }
+}
+
+class _ControlledCancellationRepository extends MockShuttleRepository {
+  _ControlledCancellationRepository(super.api);
+
+  Completer<Booking>? pendingCancellation;
+
+  @override
+  Future<Booking> cancelBooking(String bookingId) {
+    pendingCancellation = Completer<Booking>();
+    return pendingCancellation!.future;
   }
 }
