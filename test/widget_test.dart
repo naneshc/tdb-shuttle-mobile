@@ -1,30 +1,295 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tdb_shuttle_mobile/app/shuttle_app.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/data/datasources/mock_shuttle_api.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/data/repositories/mock_shuttle_repository.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/booking.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_route.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/domain/entities/shuttle_trip.dart';
+import 'package:tdb_shuttle_mobile/features/shuttle/domain/repositories/shuttle_repository.dart';
 
-import 'package:tdb_shuttle_mobile/main.dart';
+import 'test_support/memory_selection_repository.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  final fixedNow = DateTime(2026, 12, 23, 11);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('pilgrim can choose a route, date, seats and book a trip', (
+    tester,
+  ) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final routes = await api.getRoutes();
+    final targetRoute = routes[1];
+    final tomorrow = DateTime(fixedNow.year, fixedNow.month, fixedNow.day + 1);
+    final trips = await api.getTrips(targetRoute.id, tomorrow);
+    final bookableTrip = trips.firstWhere((trip) => trip.availableSeats >= 2);
+    final selectionRepository = MemorySelectionRepository();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: selectionRepository,
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pilgrim shuttle'), findsOneWidget);
+    expect(find.text('Choose your route'), findsOneWidget);
+
+    await tester.tap(find.text(targetRoute.name));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(
+        ValueKey('date-${tomorrow.year}-${tomorrow.month}-${tomorrow.day}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final saved = await selectionRepository.load();
+    expect(saved?.routeId, targetRoute.id);
+    expect(saved?.date, tomorrow);
+
+    final bookButton = find.byKey(ValueKey('book-${bookableTrip.id}'));
+    await tester.scrollUntilVisible(
+      bookButton,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(bookButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passenger details'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm-booking')));
     await tester.pump();
+    expect(find.text('Enter the passenger name'), findsOneWidget);
+    expect(find.text('Enter a valid mobile number'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('add-seat')));
+    await tester.pump();
+    expect(
+      find.text('Confirm booking · ₹${bookableTrip.fareRupees * 2}'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('passenger-name')),
+      'Ayyappa Devotee',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('phone-number')),
+      '9876543210',
+    );
+    await tester.tap(find.byKey(const ValueKey('confirm-booking')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking confirmed'), findsOneWidget);
+    expect(find.textContaining('Reference: SH-'), findsOneWidget);
+    expect(await api.getBookings('9876543210'), hasLength(1));
+
+    await tester.tap(find.text('Back to trips'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      bookButton,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(bookButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Who is travelling?'), findsOneWidget);
+    expect(find.text('Booking confirmed'), findsNothing);
   });
+
+  testWidgets('departed and full trips disable booking actions', (
+    tester,
+  ) async {
+    final api = MockShuttleApi(
+      failureRate: 0,
+      minLatency: Duration.zero,
+      maxLatency: Duration.zero,
+      clock: () => fixedNow,
+    );
+    final routes = await api.getRoutes();
+    final todaysTrips = await api.getTrips(routes.first.id, fixedNow);
+    final departedTrip = todaysTrips.firstWhere(
+      (trip) => trip.isDepartedAt(fixedNow),
+    );
+    final fullTrip = todaysTrips.firstWhere(
+      (trip) => !trip.isDepartedAt(fixedNow) && trip.isFull,
+    );
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: MockShuttleRepository(api),
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final departedFinder = find.byKey(ValueKey('book-${departedTrip.id}'));
+    await tester.scrollUntilVisible(
+      departedFinder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<FilledButton>(departedFinder).onPressed, isNull);
+
+    final fullFinder = find.byKey(ValueKey('book-${fullTrip.id}'));
+    await tester.scrollUntilVisible(
+      fullFinder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<FilledButton>(fullFinder).onPressed, isNull);
+  });
+
+  testWidgets('trip load failure offers retry and recovers', (tester) async {
+    final repository = _ToggleFailureShuttleRepository(
+      MockShuttleApi(
+        failureRate: 0,
+        minLatency: Duration.zero,
+        maxLatency: Duration.zero,
+        clock: () => fixedNow,
+      ),
+    )..shouldFailRoutes = true;
+
+    await tester.pumpWidget(
+      ShuttleApp(
+        shuttleRepository: repository,
+        selectionRepository: MemorySelectionRepository(),
+        clock: () => fixedNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Try again'), findsOneWidget);
+    repository.shouldFailRoutes = false;
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Available trips'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets(
+    'booking disables submit while in flight and keeps booking errors scoped',
+    (tester) async {
+      final api = MockShuttleApi(
+        failureRate: 0,
+        minLatency: Duration.zero,
+        maxLatency: Duration.zero,
+        clock: () => fixedNow,
+      );
+      final repository = _ControlledBookingRepository(api);
+      final routes = await api.getRoutes();
+      final todaysTrips = await api.getTrips(routes.first.id, fixedNow);
+      final bookableTrip = todaysTrips.firstWhere(
+        (trip) => !trip.isDepartedAt(fixedNow) && !trip.isFull,
+      );
+
+      await tester.pumpWidget(
+        ShuttleApp(
+          shuttleRepository: repository,
+          selectionRepository: MemorySelectionRepository(),
+          clock: () => fixedNow,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bookButton = find.byKey(ValueKey('book-${bookableTrip.id}'));
+      await tester.scrollUntilVisible(
+        bookButton,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(bookButton);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('passenger-name')),
+        'Ayyappa Devotee',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('phone-number')),
+        '9876543210',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('confirm-booking')));
+      await tester.pump();
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('confirm-booking')))
+            .onPressed,
+        isNull,
+      );
+
+      repository.pendingBooking!.completeError(
+        const MockApiException('Temporary network error'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Temporary network error'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      await tester.tap(find.byTooltip('Back to trips'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Temporary network error'), findsNothing);
+      expect(find.byKey(ValueKey('book-${bookableTrip.id}')), findsOneWidget);
+    },
+  );
+}
+
+class _ToggleFailureShuttleRepository implements ShuttleRepository {
+  _ToggleFailureShuttleRepository(this.api);
+
+  final MockShuttleApi api;
+  bool shouldFailRoutes = false;
+
+  @override
+  Future<List<ShuttleRoute>> getRoutes() async {
+    if (shouldFailRoutes) {
+      throw const MockApiException('Could not reach shuttle service.');
+    }
+    return api.getRoutes();
+  }
+
+  @override
+  Future<List<ShuttleTrip>> getTrips(String routeId, DateTime date) =>
+      api.getTrips(routeId, date);
+
+  @override
+  Future<Booking> createBooking(BookingRequest request) =>
+      api.createBooking(request);
+
+  @override
+  Future<List<Booking>> getBookings(String phone) => api.getBookings(phone);
+
+  @override
+  Future<Booking> cancelBooking(String bookingId) =>
+      api.cancelBooking(bookingId);
+}
+
+class _ControlledBookingRepository extends MockShuttleRepository {
+  _ControlledBookingRepository(super.api);
+
+  Completer<Booking>? pendingBooking;
+
+  @override
+  Future<Booking> createBooking(BookingRequest request) {
+    pendingBooking = Completer<Booking>();
+    return pendingBooking!.future;
+  }
 }

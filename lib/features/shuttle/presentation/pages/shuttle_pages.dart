@@ -1,0 +1,679 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../domain/entities/booking.dart';
+import '../../domain/entities/shuttle_route.dart';
+import '../../domain/entities/shuttle_trip.dart';
+import '../bloc/shuttle_bloc.dart';
+
+class TripListPage extends StatelessWidget {
+  const TripListPage({super.key, this.clock = DateTime.now});
+
+  final DateTime Function() clock;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Pilgrim shuttle'), centerTitle: false),
+    body: BlocBuilder<ShuttleBloc, ShuttleState>(
+      builder: (context, state) {
+        if (state.routes.isEmpty && state.isLoading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          children: [
+            const _WelcomeBanner(),
+            const SizedBox(height: 24),
+            Text(
+              'Choose your route',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            _RouteSelector(
+              routes: state.routes,
+              selectedRouteId: state.selectedRouteId,
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Departure date',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            _DateSelector(selectedDate: state.selectedDate, clock: clock),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Available trips',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (!state.isLoading && state.trips.isNotEmpty)
+                  Text(
+                    '${state.trips.length} departures',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (state.error != null) ...[
+              _ErrorPanel(
+                message: state.error!,
+                onRetry: () {
+                  final bloc = context.read<ShuttleBloc>();
+                  bloc.add(
+                    bloc.state.routes.isEmpty
+                        ? const DashboardStarted()
+                        : const TripsRefreshed(),
+                  );
+                },
+              ),
+            ] else if (state.isLoading) ...[
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ] else if (state.trips.isEmpty) ...[
+              const _EmptyPanel(
+                message: 'No departures are scheduled for this date.',
+              ),
+            ] else ...[
+              for (final trip in state.trips)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _TripCard(
+                    key: ValueKey('trip-card-${trip.id}'),
+                    trip: trip,
+                    route: _routeFor(state.routes, trip.routeId),
+                    clock: clock,
+                  ),
+                ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class BookingPage extends StatefulWidget {
+  const BookingPage({
+    super.key,
+    required this.tripId,
+    this.clock = DateTime.now,
+  });
+
+  final String tripId;
+  final DateTime Function() clock;
+
+  @override
+  State<BookingPage> createState() => _BookingPageState();
+}
+
+class _BookingPageState extends State<BookingPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  int _seats = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<ShuttleBloc>().add(const BookingFormOpened());
+  }
+
+  @override
+  void didUpdateWidget(covariant BookingPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tripId != widget.tripId) {
+      _seats = 1;
+      context.read<ShuttleBloc>().add(const BookingFormOpened());
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => BlocBuilder<ShuttleBloc, ShuttleState>(
+    builder: (context, state) {
+      ShuttleTrip? trip;
+      for (final candidate in state.trips) {
+        if (candidate.id == widget.tripId) {
+          trip = candidate;
+          break;
+        }
+      }
+      final route = trip == null ? null : _routeFor(state.routes, trip.routeId);
+      final departed = trip != null && trip.isDepartedAt(widget.clock());
+      final selectedSeats = trip == null || trip.availableSeats <= 0
+          ? 1
+          : _seats.clamp(1, trip.availableSeats);
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Passenger details'),
+          leading: IconButton(
+            tooltip: 'Back to trips',
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/');
+              }
+            },
+            icon: const Icon(Icons.arrow_back),
+          ),
+        ),
+        body: trip == null || route == null
+            ? (state.isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : const Center(
+                      child: _EmptyPanel(
+                        message: 'This trip is no longer available.',
+                      ),
+                    ))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                children: [
+                  _SelectedTripCard(trip: trip, route: route),
+                  const SizedBox(height: 24),
+                  if (state.booking case final booking?
+                      when booking.tripId == widget.tripId)
+                    _BookingConfirmation(booking: booking)
+                  else ...[
+                    Text(
+                      'Who is travelling?',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 16),
+                    if (state.bookingError != null) ...[
+                      _ErrorPanel(message: state.bookingError!),
+                      const SizedBox(height: 16),
+                    ],
+                    Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextFormField(
+                            key: const ValueKey('passenger-name'),
+                            controller: _nameController,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Passenger name',
+                              prefixIcon: Icon(Icons.person_outline),
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (value) =>
+                                value == null || value.trim().isEmpty
+                                ? 'Enter the passenger name'
+                                : null,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            key: const ValueKey('phone-number'),
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Mobile number',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                              border: OutlineInputBorder(),
+                            ),
+                            validator: (value) {
+                              final phone =
+                                  value?.replaceAll(RegExp(r'\s'), '') ?? '';
+                              return RegExp(r'^\+?[0-9]{10,13}$')
+                                      .hasMatch(phone)
+                                  ? null
+                                  : 'Enter a valid mobile number';
+                            },
+                          ),
+                          const SizedBox(height: 22),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Number of seats',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                              ),
+                              IconButton(
+                                key: const ValueKey('remove-seat'),
+                                tooltip: 'Remove one seat',
+                                onPressed: !state.isSubmitting && selectedSeats > 1
+                                    ? () => setState(
+                                        () => _seats = selectedSeats - 1,
+                                      )
+                                    : null,
+                                icon: const Icon(Icons.remove_circle_outline),
+                              ),
+                              Text(
+                                '$selectedSeats',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              IconButton(
+                                key: const ValueKey('add-seat'),
+                                tooltip: 'Add one seat',
+                                onPressed:
+                                    !state.isSubmitting &&
+                                        selectedSeats < trip.availableSeats
+                                    ? () => setState(
+                                        () => _seats = selectedSeats + 1,
+                                      )
+                                    : null,
+                                icon: const Icon(Icons.add_circle_outline),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                          FilledButton(
+                            key: const ValueKey('confirm-booking'),
+                            onPressed:
+                                state.isSubmitting || trip.isFull || departed
+                                ? null
+                                : () => _submit(context, trip!, selectedSeats),
+                            child: state.isSubmitting
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text(
+                                    departed
+                                        ? 'Departed'
+                                        : trip.isFull
+                                        ? 'Sold out'
+                                        : 'Confirm booking · ₹${trip.fareRupees * selectedSeats}',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+      );
+    },
+  );
+
+  void _submit(BuildContext context, ShuttleTrip trip, int seats) {
+    if (!_formKey.currentState!.validate()) return;
+    context.read<ShuttleBloc>().add(
+      BookingSubmitted(
+        BookingRequest(
+          tripId: trip.id,
+          passengerName: _nameController.text,
+          phone: _phoneController.text,
+          seats: seats,
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeBanner extends StatelessWidget {
+  const _WelcomeBanner();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(22),
+    decoration: BoxDecoration(
+      color: const Color(0xFF145C49),
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.temple_hindu, color: Color(0xFFFFD37A), size: 38),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Your pilgrimage, made easier',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Book a seat on a festival shuttle',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _RouteSelector extends StatelessWidget {
+  const _RouteSelector({required this.routes, required this.selectedRouteId});
+
+  final List<ShuttleRoute> routes;
+  final String? selectedRouteId;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final route in routes)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(route.name),
+              selected: route.id == selectedRouteId,
+              onSelected: (_) =>
+                  context.read<ShuttleBloc>().add(RouteSelected(route.id)),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _DateSelector extends StatelessWidget {
+  const _DateSelector({required this.selectedDate, required this.clock});
+
+  final DateTime selectedDate;
+  final DateTime Function() clock;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = clock();
+    return SizedBox(
+      height: 72,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: 7,
+        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final date = DateTime(today.year, today.month, today.day + index);
+          final isSelected = _sameDay(date, selectedDate);
+          return ChoiceChip(
+            key: ValueKey('date-${date.year}-${date.month}-${date.day}'),
+            label: SizedBox(
+              width: 52,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_weekday(date)),
+                  Text('${date.day} ${_month(date.month)}'),
+                ],
+              ),
+            ),
+            selected: isSelected,
+            onSelected: (_) =>
+                context.read<ShuttleBloc>().add(DateSelected(date)),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TripCard extends StatelessWidget {
+  const _TripCard({
+    super.key,
+    required this.trip,
+    required this.route,
+    required this.clock,
+  });
+
+  final ShuttleTrip trip;
+  final ShuttleRoute? route;
+  final DateTime Function() clock;
+
+  @override
+  Widget build(BuildContext context) {
+    final departed = trip.isDepartedAt(clock());
+    final soldOut = trip.isFull;
+    final disabled = departed || soldOut;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  _time(trip.departureAt),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                _StatusBadge(
+                  label: departed
+                      ? 'Departed'
+                      : soldOut
+                      ? 'Full'
+                      : 'Seats available',
+                  unavailable: disabled,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(route?.name ?? 'Pilgrim route'),
+            const SizedBox(height: 3),
+            Text(
+              '${route?.durationMinutes ?? 0} min · '
+              '${trip.availableSeats} of ${trip.seatCapacity} seats left',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Text(
+                  '₹${trip.fareRupees} / seat',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const Spacer(),
+                FilledButton.tonal(
+                  key: ValueKey('book-${trip.id}'),
+                  onPressed: disabled
+                      ? null
+                      : () => context.go('/book/${trip.id}'),
+                  child: Text(
+                    departed
+                        ? 'Departed'
+                        : soldOut
+                        ? 'Sold out'
+                        : 'Book seats',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectedTripCard extends StatelessWidget {
+  const _SelectedTripCard({required this.trip, required this.route});
+
+  final ShuttleTrip trip;
+  final ShuttleRoute route;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(route.name, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(
+            '${_time(trip.departureAt)} · ${_weekday(trip.departureAt)}, '
+            '${trip.departureAt.day} ${_month(trip.departureAt.month)}',
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${trip.availableSeats} seats left · ₹${trip.fareRupees} per seat',
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _BookingConfirmation extends StatelessWidget {
+  const _BookingConfirmation({required this.booking});
+
+  final Booking booking;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: Theme.of(context).colorScheme.primaryContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.check_circle, size: 38),
+          const SizedBox(height: 12),
+          Text(
+            'Booking confirmed',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          Text('Reference: ${booking.id}'),
+          Text('${booking.passengerName} · ${booking.seats} seat(s)'),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: () => context.go('/'),
+            child: const Text('Back to trips'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.label, required this.unavailable});
+
+  final String label;
+  final bool unavailable;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: unavailable ? const Color(0xFFE9E9E5) : const Color(0xFFE1F2E8),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: unavailable ? Colors.black54 : const Color(0xFF155D3B),
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
+class _ErrorPanel extends StatelessWidget {
+  const _ErrorPanel({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: Theme.of(context).colorScheme.errorContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(message),
+          if (onRetry != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _EmptyPanel extends StatelessWidget {
+  const _EmptyPanel({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(message, textAlign: TextAlign.center),
+    ),
+  );
+}
+
+ShuttleRoute? _routeFor(List<ShuttleRoute> routes, String routeId) {
+  for (final route in routes) {
+    if (route.id == routeId) return route;
+  }
+  return null;
+}
+
+String _time(DateTime date) {
+  final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '$hour:$minute ${date.hour < 12 ? 'AM' : 'PM'}';
+}
+
+String _weekday(DateTime date) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return weekdays[date.weekday - 1];
+}
+
+String _month(int month) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return months[month - 1];
+}
+
+bool _sameDay(DateTime first, DateTime second) =>
+    first.year == second.year &&
+    first.month == second.month &&
+    first.day == second.day;
